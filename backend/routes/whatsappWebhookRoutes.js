@@ -131,6 +131,24 @@ function formatDisplayDate(dateKey) {
   }).format(dateObj);
 }
 
+function formatDmyFromDateKey(dateKey) {
+  const [yyyy, mm, dd] = String(dateKey || '').split('-');
+  if (!yyyy || !mm || !dd) return '';
+  return `${dd}-${mm}-${yyyy}`;
+}
+
+function buildBookingUrl(dateKey) {
+  const baseUrl = 'https://radharanistudio.in/';
+  if (!dateKey) {
+    return `${baseUrl}#booking`;
+  }
+  const params = new URLSearchParams({
+    date: dateKey,
+    eventDate: formatDmyFromDateKey(dateKey),
+  });
+  return `${baseUrl}?${params.toString()}#booking`;
+}
+
 async function isDateAvailable(dateKey) {
   const dayStart = new Date(`${dateKey}T00:00:00+05:30`);
   const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
@@ -275,7 +293,7 @@ router.post('/', async (req, res) => {
           [
             `✅ *Good news! ${displayDate}* is *available* at *Radha Rani Studio*.`,
             '',
-            'You can reserve this date directly on https://radharanistudio.in or tap an option below:',
+            `Reserve this date directly here:\n${buildBookingUrl(parsedDateKey)}`,
           ].join('\n'),
           [
             { id: 'BTN_BOOK_NOW', title: 'Book a Date' },
@@ -341,6 +359,7 @@ router.post('/', async (req, res) => {
       const dateNote = session.selectedDateKey
         ? ` for *${formatDisplayDate(session.selectedDateKey)}*`
         : '';
+      const bookingUrl = buildBookingUrl(session.selectedDateKey);
 
       await sendInteractiveButtons(
         from,
@@ -348,7 +367,7 @@ router.post('/', async (req, res) => {
           `✨ Ready to lock in your event${dateNote}?`,
           '',
           'Complete your package & venue details on *Radha Rani Studio* to confirm your date with an instant WhatsApp receipt:',
-          'https://radharanistudio.in',
+          bookingUrl,
         ].join('\n'),
         [
           { id: 'BTN_PACKAGES', title: 'Explore Packages' },

@@ -653,6 +653,71 @@ function renderAccountNavigation() {
   mobileAccountLinks?.classList.toggle("hidden", !token);
 }
 
+let prefilledEventDate = null;
+
+function parsePrefillDateFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const isoCandidate = String(params.get("date") || "").trim();
+  const dmyCandidate = String(params.get("eventDate") || "").trim();
+
+  let yyyy;
+  let mm;
+  let dd;
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(isoCandidate)) {
+    [yyyy, mm, dd] = isoCandidate.split("-");
+  } else if (/^\d{2}-\d{2}-\d{4}$/.test(dmyCandidate)) {
+    [dd, mm, yyyy] = dmyCandidate.split("-");
+  } else {
+    return null;
+  }
+
+  const parsed = new Date(Number(yyyy), Number(mm) - 1, Number(dd));
+  parsed.setHours(0, 0, 0, 0);
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getFullYear() !== Number(yyyy) ||
+    parsed.getMonth() !== Number(mm) - 1 ||
+    parsed.getDate() !== Number(dd)
+  ) {
+    return null;
+  }
+
+  if (parsed < calendarToday) return null;
+  return parsed;
+}
+
+function applyWhatsAppPrefillDate() {
+  const targetDate = parsePrefillDateFromUrl();
+  if (!targetDate) return;
+
+  prefilledEventDate = targetDate;
+  calendarSelectedDate = new Date(targetDate.getTime());
+  calendarViewDate = new Date(
+    targetDate.getFullYear(),
+    targetDate.getMonth(),
+    1,
+  );
+  updateSelectedDateLabel();
+  renderEventCalendar();
+
+  const formatted = targetDate.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  setBookingFeedback(
+    `Event date ${formatted} from your WhatsApp check is pre-selected. Click a package's booking button to continue.`,
+    "info",
+  );
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", applyWhatsAppPrefillDate);
+} else {
+  applyWhatsAppPrefillDate();
+}
+
 function closeAccountMenu() {
   desktopAccountMenu?.classList.add("hidden");
   desktopAccountTrigger?.setAttribute("aria-expanded", "false");
@@ -1239,9 +1304,18 @@ function selectEventDate() {
     // Fail safely if the calendar markup has not been added.
     return Promise.resolve(null);
   }
-  calendarSelectedDate = null;
-  calendarViewDate = new Date(Math.max(Date.now(), calendarToday.getTime()));
-  calendarViewDate.setDate(1);
+  if (prefilledEventDate && prefilledEventDate >= calendarToday) {
+    calendarSelectedDate = new Date(prefilledEventDate.getTime());
+    calendarViewDate = new Date(
+      prefilledEventDate.getFullYear(),
+      prefilledEventDate.getMonth(),
+      1,
+    );
+  } else {
+    calendarSelectedDate = null;
+    calendarViewDate = new Date(Math.max(Date.now(), calendarToday.getTime()));
+    calendarViewDate.setDate(1);
+  }
   renderEventCalendar();
   eventDateOverlay.classList.remove("hidden");
   eventDateOverlay.setAttribute("aria-hidden", "false");
