@@ -4,8 +4,8 @@ const zlib = require('zlib');
 
 const PAGE_WIDTH = 595;
 const PAGE_HEIGHT = 842;
-const LEFT = 42;
-const RIGHT = 553;
+const LEFT = 44;
+const RIGHT = 551;
 const CONTENT_WIDTH = RIGHT - LEFT;
 
 // Radha Rani Studio editorial palette (normalized RGB 0..1)
@@ -36,7 +36,7 @@ const imageCache = new Map();
 
 function ascii(value) {
   return String(value ?? '')
-    .replace(/₹/g, 'INR ')
+    .replace(/₹/g, 'Rs. ')
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
     .replace(/[\u2013\u2014]/g, '-')
@@ -72,12 +72,12 @@ function measureTextWidth(value, size = 9, font = 'F1') {
   return units * size * factor;
 }
 
-function formatMoney(value) {
+function formatAmountNumber(value) {
   const amount = Number(value);
-  return `INR ${new Intl.NumberFormat('en-IN', {
+  return new Intl.NumberFormat('en-IN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(Number.isFinite(amount) ? amount : 0)}`;
+  }).format(Number.isFinite(amount) ? amount : 0);
 }
 
 function formatDate(value) {
@@ -181,7 +181,6 @@ function wrapTextByWidth(value, maxWidth, size = 9, font = 'F1') {
       return;
     }
 
-    // Break very long tokens (e.g. long IDs or URLs) cleanly
     let chunk = '';
     for (let i = 0; i < word.length; i += 1) {
       const nextChunk = chunk + word[i];
@@ -367,7 +366,7 @@ function loadPngXObject(cacheKey, fileNames) {
 function buildPdf(booking) {
   const pages = [];
   let commands = [];
-  let y = 26;
+  let y = 40;
 
   const logoXObject = loadPngXObject('logo', [
     'favicon-transparent.png',
@@ -465,6 +464,65 @@ function buildPdf(booking) {
   ) {
     const w = measureTextWidth(value, size, font);
     addText(value, centerX - w / 2, top, size, font, color);
+  }
+
+  // Vector Indian Rupee symbol (₹) aligned to the exact text baseline
+  function drawRupeeSign(x, top, size = 9, font = 'F1', color = COLORS.ink) {
+    const isBold = font === 'F2' || font === 'F3';
+    const baseY = PAGE_HEIGHT - top - size * 0.85;
+    const h = size * 0.71;
+    const w = size * 0.52;
+    const strokeW = Math.max(0.55, size * (isBold ? 0.092 : 0.072));
+
+    const px = fx => (x + fx * w).toFixed(2);
+    const py = fy => (baseY + fy * h).toFixed(2);
+
+    commands.push(
+      [
+        'q',
+        `${color[0]} ${color[1]} ${color[2]} RG`,
+        `${strokeW.toFixed(2)} w`,
+        '1 J 1 j',
+        `${px(0.05)} ${py(0.96)} m ${px(0.96)} ${py(0.96)} l`,
+        `${px(0.05)} ${py(0.66)} m ${px(0.92)} ${py(0.66)} l`,
+        `${px(0.24)} ${py(0.96)} m`,
+        `${px(0.58)} ${py(0.96)} ${px(0.72)} ${py(0.84)} ${px(0.72)} ${py(0.66)} c`,
+        `${px(0.72)} ${py(0.45)} ${px(0.5)} ${py(0.37)} ${px(0.14)} ${py(0.37)} c`,
+        `${px(0.74)} ${py(0.01)} l`,
+        'S',
+        'Q',
+      ].join(' '),
+    );
+  }
+
+  function measureMoneyWidth(value, size = 9, font = 'F1') {
+    return (
+      size * 0.62 + measureTextWidth(formatAmountNumber(value), size, font)
+    );
+  }
+
+  function addMoneyText(
+    value,
+    x,
+    top,
+    size = 9,
+    font = 'F1',
+    color = COLORS.ink,
+  ) {
+    drawRupeeSign(x, top, size, font, color);
+    addText(formatAmountNumber(value), x + size * 0.62, top, size, font, color);
+  }
+
+  function addMoneyTextRight(
+    value,
+    rightX,
+    top,
+    size = 9,
+    font = 'F1',
+    color = COLORS.ink,
+  ) {
+    const totalW = measureMoneyWidth(value, size, font);
+    addMoneyText(value, rightX - totalW, top, size, font, color);
   }
 
   function addLine(x1, top1, x2, top2, color = COLORS.divider, width = 0.6) {
@@ -592,11 +650,29 @@ function buildPdf(booking) {
     commands = [];
     pages.push(commands);
 
-    // Top studio accent bars
-    addRect(0, 0, PAGE_WIDTH, 7, COLORS.espresso);
-    addRect(0, 7, PAGE_WIDTH, 2, COLORS.gold);
+    // Classic studio double frame border on all four sides
+    addRoundedRect(
+      18,
+      18,
+      PAGE_WIDTH - 36,
+      PAGE_HEIGHT - 36,
+      8,
+      null,
+      COLORS.espresso,
+      1.4,
+    );
+    addRoundedRect(
+      23,
+      23,
+      PAGE_WIDTH - 46,
+      PAGE_HEIGHT - 46,
+      5,
+      null,
+      COLORS.gold,
+      0.7,
+    );
 
-    y = 26;
+    y = 40;
 
     const hasLogo = Boolean(logoXObject);
     const logoSize = isContinuation ? 30 : 42;
@@ -659,11 +735,11 @@ function buildPdf(booking) {
 
     y += 68;
     addLine(LEFT, y, RIGHT, y, COLORS.gold, 1.1);
-    y += 16;
+    y += 15;
   };
 
   function ensureSpace(height) {
-    if (y + height > PAGE_HEIGHT - 46) startPage(true);
+    if (y + height > PAGE_HEIGHT - 58) startPage(true);
   }
 
   function addSectionHeader(title) {
@@ -686,10 +762,10 @@ function buildPdf(booking) {
     'F4',
     COLORS.muted,
   );
-  y += 18;
+  y += 17;
 
   // Hero Amount Received Summary Card
-  const heroH = 62;
+  const heroH = 60;
   addRoundedRect(
     LEFT,
     y,
@@ -702,36 +778,29 @@ function buildPdf(booking) {
   );
   addRect(LEFT, y + 6, 3.5, heroH - 12, COLORS.gold);
 
-  addText('TOTAL AMOUNT RECEIVED', LEFT + 16, y + 11, 7.6, 'F2', COLORS.muted);
-  addText(
-    formatMoney(amountPaid),
-    LEFT + 16,
-    y + 24,
-    19.5,
-    'F3',
-    COLORS.espresso,
-  );
+  addText('TOTAL AMOUNT RECEIVED', LEFT + 16, y + 10, 7.6, 'F2', COLORS.muted);
+  addMoneyText(amountPaid, LEFT + 16, y + 23, 19.5, 'F3', COLORS.espresso);
 
   // Right metrics inside Hero Card
   const dividerX = RIGHT - 188;
-  addLine(dividerX, y + 12, dividerX, y + heroH - 12, COLORS.border, 0.7);
+  addLine(dividerX, y + 11, dividerX, y + heroH - 11, COLORS.border, 0.7);
 
-  addText('TOTAL PACKAGE', dividerX + 14, y + 12, 7.2, 'F2', COLORS.muted);
-  addTextRight(formatMoney(total), RIGHT - 14, y + 11, 9.2, 'F2', COLORS.ink);
+  addText('TOTAL PACKAGE', dividerX + 14, y + 11, 7.2, 'F2', COLORS.muted);
+  addMoneyTextRight(total, RIGHT - 14, y + 10, 9.2, 'F2', COLORS.ink);
 
-  addLine(dividerX + 14, y + 31, RIGHT - 14, y + 31, COLORS.divider, 0.5);
+  addLine(dividerX + 14, y + 30, RIGHT - 14, y + 30, COLORS.divider, 0.5);
 
-  addText('REMAINING BALANCE', dividerX + 14, y + 38, 7.2, 'F2', COLORS.muted);
-  addTextRight(
-    formatMoney(balance),
+  addText('REMAINING BALANCE', dividerX + 14, y + 37, 7.2, 'F2', COLORS.muted);
+  addMoneyTextRight(
+    balance,
     RIGHT - 14,
-    y + 37,
+    y + 36,
     9.8,
     'F2',
     balance <= 0 ? COLORS.paidText : COLORS.goldDark,
   );
 
-  y += heroH + 16;
+  y += heroH + 15;
 
   // Side-by-Side Detail Cards: Client Details & Event Details
   const cardGap = 14;
@@ -772,7 +841,7 @@ function buildPdf(booking) {
     12;
   const rightCardContentH =
     26 + pkgNameLines.length * 13 + 8 + 15 + venueLines.length * 11 + 12;
-  const cardH = Math.max(leftCardContentH, rightCardContentH, 106);
+  const cardH = Math.max(leftCardContentH, rightCardContentH, 104);
 
   ensureSpace(cardH + 14);
 
@@ -893,7 +962,7 @@ function buildPdf(booking) {
     );
   });
 
-  y += cardH + 16;
+  y += cardH + 15;
 
   // Payment Summary Ledger Table
   addSectionHeader('Payment Summary');
@@ -905,41 +974,41 @@ function buildPdf(booking) {
       : 'Travel Cost';
     ledgerRows.push({
       label: `Base Package - ${packageName}`,
-      value: formatMoney(basePackagePrice),
+      amount: basePackagePrice,
     });
     ledgerRows.push({
       label: travelNote,
-      value: formatMoney(travelCharge),
+      amount: travelCharge,
     });
     ledgerRows.push({
       label: 'Total Booking Price',
-      value: formatMoney(total),
+      amount: total,
       bold: true,
     });
   } else if (hasTravelDistance) {
     ledgerRows.push({
       label: `Base Package - ${packageName}`,
-      value: formatMoney(basePackagePrice),
+      amount: basePackagePrice,
     });
     ledgerRows.push({
       label: `Travel Cost (Free within 25 km; ${travelDistanceKm} km one-way)`,
-      value: 'INR 0.00',
+      amount: 0,
     });
     ledgerRows.push({
       label: 'Total Booking Price',
-      value: formatMoney(total),
+      amount: total,
       bold: true,
     });
   } else {
     ledgerRows.push({
       label: `Photography Package - ${packageName}`,
-      value: formatMoney(total),
+      amount: total,
     });
   }
 
   ledgerRows.push({
     label: 'Total Amount Received',
-    value: formatMoney(amountPaid),
+    amount: amountPaid,
     bold: true,
     valueColor: COLORS.paidText,
   });
@@ -964,8 +1033,8 @@ function buildPdf(booking) {
       row.bold ? 'F2' : 'F1',
       row.bold ? COLORS.espresso : COLORS.ink,
     );
-    addTextRight(
-      row.value,
+    addMoneyTextRight(
+      row.amount,
       RIGHT - 12,
       y + 7.5,
       8.8,
@@ -987,15 +1056,15 @@ function buildPdf(booking) {
     'F2',
     COLORS.espresso,
   );
-  addTextRight(
-    formatMoney(balance),
+  addMoneyTextRight(
+    balance,
     RIGHT - 12,
     y + 8,
     10.2,
     'F3',
     balance <= 0 ? COLORS.paidText : COLORS.goldDark,
   );
-  y += 38;
+  y += 36;
 
   // Payment History 4-Column Table
   const entries = Array.isArray(booking.paymentEntries)
@@ -1024,7 +1093,7 @@ function buildPdf(booking) {
         .replace(/_/g, ' ')
         .toUpperCase();
       const reference = entry.referenceId || '-';
-      const refLines = wrapTextByWidth(reference, 190, 8, 'F1');
+      const refLines = wrapTextByWidth(reference, 185, 8, 'F1');
       const rowH = Math.max(21, refLines.length * 10 + 10);
 
       ensureSpace(rowH);
@@ -1045,8 +1114,8 @@ function buildPdf(booking) {
       refLines.forEach((line, idx) => {
         addText(line, colRefX, y + 6.5 + idx * 10, 8, 'F1', COLORS.muted);
       });
-      addTextRight(
-        formatMoney(entry.amount),
+      addMoneyTextRight(
+        entry.amount,
         RIGHT - 10,
         y + 6.5,
         8.4,
@@ -1060,13 +1129,13 @@ function buildPdf(booking) {
     y += 14;
   }
 
-  // Bottom Sign-Off & Terms Block (anchored neatly near bottom when space permits)
+  // Bottom Sign-Off & Terms Block (anchored neatly above the inner frame footer)
   const sigMaxW = 148;
   const sigMaxH = 52;
   const bottomBlockHeight = 104;
-  const targetBottomY = PAGE_HEIGHT - 48 - bottomBlockHeight;
+  const targetBottomY = PAGE_HEIGHT - 58 - bottomBlockHeight;
 
-  if (y + bottomBlockHeight > PAGE_HEIGHT - 48) {
+  if (y + bottomBlockHeight > PAGE_HEIGHT - 58) {
     startPage(true);
   } else if (y < targetBottomY) {
     y = targetBottomY;
@@ -1214,9 +1283,9 @@ function buildPdf(booking) {
     const rightFooterW = measureTextWidth(rightFooter, 7.5, 'F1');
 
     pageCommands.push(
-      `q ${COLORS.divider[0]} ${COLORS.divider[1]} ${COLORS.divider[2]} RG 0.5 w ${LEFT} 34 m ${RIGHT} 34 l S Q`,
-      `BT /F1 7.5 Tf ${COLORS.subtle[0]} ${COLORS.subtle[1]} ${COLORS.subtle[2]} rg 1 0 0 1 ${LEFT} 20 Tm (${escapePdf(leftFooter)}) Tj ET`,
-      `BT /F1 7.5 Tf ${COLORS.subtle[0]} ${COLORS.subtle[1]} ${COLORS.subtle[2]} rg 1 0 0 1 ${(RIGHT - rightFooterW).toFixed(2)} 20 Tm (${escapePdf(rightFooter)}) Tj ET`,
+      `q ${COLORS.divider[0]} ${COLORS.divider[1]} ${COLORS.divider[2]} RG 0.5 w ${LEFT} 45 m ${RIGHT} 45 l S Q`,
+      `BT /F1 7.5 Tf ${COLORS.subtle[0]} ${COLORS.subtle[1]} ${COLORS.subtle[2]} rg 1 0 0 1 ${LEFT} 32 Tm (${escapePdf(leftFooter)}) Tj ET`,
+      `BT /F1 7.5 Tf ${COLORS.subtle[0]} ${COLORS.subtle[1]} ${COLORS.subtle[2]} rg 1 0 0 1 ${(RIGHT - rightFooterW).toFixed(2)} 32 Tm (${escapePdf(rightFooter)}) Tj ET`,
     );
 
     const stream = `${pageCommands.join('\n')}\n`;
