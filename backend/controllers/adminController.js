@@ -21,9 +21,9 @@ const {
 const OFFLINE_PAYMENT_METHODS = ['cash', 'upi', 'bank_transfer', 'card'];
 const ALL_PAYMENT_METHODS = ['razorpay', ...OFFLINE_PAYMENT_METHODS];
 
-async function sendAndTrackReceiptEmail(booking) {
+async function sendAndTrackReceiptEmail(booking, options = {}) {
   try {
-    const result = await sendBookingReceiptEmail(booking);
+    const result = await sendBookingReceiptEmail(booking, options);
     const update = {
       receiptEmailStatus: result.sent ? 'sent' : 'no_email',
       receiptEmailLastError: '',
@@ -50,9 +50,9 @@ async function sendAndTrackReceiptEmail(booking) {
   }
 }
 
-async function sendAndTrackReceiptWhatsapp(booking) {
+async function sendAndTrackReceiptWhatsapp(booking, options = {}) {
   try {
-    const result = await sendBookingReceiptWhatsapp(booking);
+    const result = await sendBookingReceiptWhatsapp(booking, options);
     const status = result.sent
       ? 'sent'
       : ['disabled', 'no_phone'].includes(result.reason)
@@ -370,8 +370,14 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
 
   const populated = await Booking.findById(created._id);
   const [receiptEmail, receiptWhatsapp] = await Promise.all([
-    sendAndTrackReceiptEmail(populated),
-    sendAndTrackReceiptWhatsapp(populated),
+    sendAndTrackReceiptEmail(populated, {
+      isBalancePayment: false,
+      latestPaymentAmount: initialPaymentAmount,
+    }),
+    sendAndTrackReceiptWhatsapp(populated, {
+      isBalancePayment: false,
+      latestPaymentAmount: initialPaymentAmount,
+    }),
   ]);
 
   res.status(201).json({
@@ -444,8 +450,14 @@ exports.recordPayment = catchAsync(async (req, res, next) => {
   await booking.save();
 
   const [receiptEmail, receiptWhatsapp] = await Promise.all([
-    sendAndTrackReceiptEmail(booking),
-    sendAndTrackReceiptWhatsapp(booking),
+    sendAndTrackReceiptEmail(booking, {
+      isBalancePayment: true,
+      latestPaymentAmount: amount,
+    }),
+    sendAndTrackReceiptWhatsapp(booking, {
+      isBalancePayment: true,
+      latestPaymentAmount: amount,
+    }),
   ]);
 
   res.status(200).json({

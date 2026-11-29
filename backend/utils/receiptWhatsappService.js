@@ -26,7 +26,7 @@ function formatInrAmount(amount) {
 }
 
 /**
- * Formats event dates cleanly (e.g., 15 Dec 2026) for template variable {{3}}.
+ * Formats event dates cleanly (e.g., 15 Dec 2026) for template variables.
  */
 function formatEventDate(booking) {
   const rawDate =
@@ -78,62 +78,16 @@ async function uploadPdfToMeta({ baseUrl, accessToken, pdfBuffer, filename }) {
   return data.id;
 }
 
-/**
- * Sends a booking receipt PDF on WhatsApp using an approved Meta Utility template.
- * Returns { sent: boolean, reason?: string, messageId?: string }.
- */
-async function sendBookingReceiptWhatsapp(booking) {
-  const enabled =
-    String(process.env.WHATSAPP_ENABLED || '').toLowerCase() === 'true';
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
-  const templateName =
-    process.env.WHATSAPP_RECEIPT_TEMPLATE ||
-    process.env.WHATSAPP_RECEIPT_TEMPLATE_NAME ||
-    'booking_receipt_pdf';
-  const templateLang =
-    process.env.WHATSAPP_RECEIPT_TEMPLATE_LANG ||
-    process.env.WHATSAPP_RECEIPT_TEMPLATE_LANGUAGE ||
-    'en';
-
-  if (!enabled || !phoneNumberId || !accessToken) {
-    return { sent: false, reason: 'disabled' };
-  }
-
-  // Supports both offline bookings (clientDetails) and online bookings (populated user)
-  const customerName = String(
-    booking.clientDetails?.name || booking.user?.name || 'Customer',
-  ).trim();
-  const rawPhone =
-    booking.clientDetails?.phoneNumber || booking.user?.phoneNumber || '';
-  const recipient = formatWhatsAppPhone(rawPhone);
-
-  if (!recipient) {
-    return { sent: false, reason: 'no_phone' };
-  }
-
-  const receiptId = String(booking._id).slice(-12);
-  const filename = `Radha-Rani-Studio-Receipt-${receiptId}.pdf`;
-  const eventDate = formatEventDate(booking);
-  const totalAmount = formatInrAmount(
-    booking.price !== undefined && booking.price !== null
-      ? booking.price
-      : booking.amountPaid,
-  );
-
-  // Supports both sync Buffer and Promise<Buffer> from receiptPdf.js
-  const pdfBuffer = await Promise.resolve(generateReceiptPdf(booking));
-  const baseUrl = `https://graph.facebook.com/${API_VERSION}/${phoneNumberId}`;
-
-  // Step 1: Upload receipt PDF privately to Meta
-  const mediaId = await uploadPdfToMeta({
-    baseUrl,
-    accessToken,
-    pdfBuffer,
-    filename,
-  });
-
-  // Step 2: Send approved Utility template with the PDF attached in the header
+async function postTemplateMessage({
+  baseUrl,
+  accessToken,
+  recipient,
+  templateName,
+  templateLang,
+  mediaId,
+  filename,
+  bodyTexts,
+}) {
   const payload = {
     messaging_product: 'whatsapp',
     to: recipient,
@@ -156,12 +110,10 @@ async function sendBookingReceiptWhatsapp(booking) {
         },
         {
           type: 'body',
-          parameters: [
-            { type: 'text', text: customerName },
-            { type: 'text', text: receiptId.toUpperCase() },
-            { type: 'text', text: eventDate },
-            { type: 'text', text: totalAmount },
-          ],
+          parameters: bodyTexts.map(text => ({
+            type: 'text',
+            text: String(text),
+          })),
         },
       ],
     },
@@ -178,15 +130,185 @@ async function sendBookingReceiptWhatsapp(booking) {
   });
 
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const errCode = data?.error?.code ? ` (#${data.error.code})` : '';
-    const errMsg = data?.error?.message || `HTTP ${response.status}`;
+  return { ok: response.ok, status: response.status, data };
+}
+
+/**
+ * Sends a booking receipt PDF on WhatsApp using an approved Meta Utility template.
+ * Uses `booking_balance_receipt` for subsequent/final balance payments and
+ * `booking_receipt_pdf` for initial booking confirmations.
+ *
+ * Returns { sent: boolean, reason?: string, messageId?: string }.
+ */
+async function sendBookingReceiptWhatsapp(booking, options = {}) {
+  const enabled =
+    String(process.env.WHATSAPP_ENABLED || '').toLowerCase() === 'true';
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
+
+  const initialTemplateName =
+    process.env.WHATSAPP_RECEIPT_TEMPLATE ||
+    process.env.WHATSAPP_RECEIPT_TEMPLATE_NAME ||
+    'booking_receipt_pdf';
+  const balanceTemplateName =
+    process.env.WHATSAPP_BALANCE_RECEIPT_TEMPLATE || 'booking_balance_receipt';
+  const templateLang =
+    process.env.WHATSAPP_RECEIPT_TEMPLATE_LANG ||
+    process.env.WHATSAPP_RECEIPT_TEMPLATE_LANGUAGE ||
+    'en';
+  const balanceTemplateLang =
+    process.env.WHATSAPP_BALANCE_RECEIPT_TEMPLATE_LANG || templateLang;
+
+  if (!enabled || !phoneNumberId || !accessToken) {
+    return { sent: false, reason: 'disabled' };
+  }
+
+  // Supports both offline bookings (clientDetails) and online bookings (populated user)
+  const customerName = String(
+    booking.clientDetails?.name || booking.user?.name || 'Customer',
+  ).trim();
+  const rawPhone =
+    booking.clientDetails?.phoneNumber || booking.user?.phoneNumber || '';
+  const recipient = formatWhatsAppPhone(rawPhone);
+
+  if (!recipient) {
+    return { sent: false, reason: 'no_phone' };
+  }
+
+  const entries = Array.isArray(booking.paymentEntries)
+    ? booking.paymentEntries
+    : [];
+  const isBalancePayment =
+    options.isBalancePayment !== undefined
+      ? Boolean(options.isBalancePayment)
+      : entries.length > 1;
+
+  const packagePrice = Number(booking.price || 0);
+  const amountPaid =
+    booking.amountPaid !== undefined && booking.amountPaid !== null
+      ? Number(booking.amountPaid)
+      : booking.paymentStatus === 'paid'
+        ? packagePrice
+        : Math.max(packagePrice - Number(booking.balanceDue || 0), 0);
+  const balanceDue =
+    booking.balanceDue !== undefined && booking.balanceDue !== null
+      ? Number(booking.balanceDue)
+      : Math.max(packagePrice - amountPaid, 0);
+
+  const latestEntry = entries.length ? entries[entries.length - 1] : null;
+  const latestPaymentAmount =
+    options.latestPaymentAmount !== undefined &&
+    options.latestPaymentAmount !== null
+      ? Number(options.latestPaymentAmount)
+      : Number(latestEntry?.amount || amountPaid);
+
+  const receiptId = String(booking._id).slice(-12);
+  const filename = `Radha-Rani-Studio-Receipt-${receiptId}.pdf`;
+  const eventDate = formatEventDate(booking);
+  const totalAmount = formatInrAmount(
+    booking.price !== undefined && booking.price !== null
+      ? booking.price
+      : booking.amountPaid,
+  );
+
+  // Supports both sync Buffer and Promise<Buffer> from receiptPdf.js
+  const pdfBuffer = await Promise.resolve(generateReceiptPdf(booking));
+  const baseUrl = `https://graph.facebook.com/${API_VERSION}/${phoneNumberId}`;
+
+  // Step 1: Upload receipt PDF privately to Meta
+  const mediaId = await uploadPdfToMeta({
+    baseUrl,
+    accessToken,
+    pdfBuffer,
+    filename,
+  });
+
+  // Step 2: Send the appropriate Utility template with the PDF attached in the header
+  let result;
+  if (isBalancePayment) {
+    const paymentPhrase =
+      balanceDue <= 0
+        ? `remaining amount of ₹${formatInrAmount(latestPaymentAmount)}`
+        : `payment of ₹${formatInrAmount(latestPaymentAmount)}`;
+    const totalPaidLabel = `₹${formatInrAmount(amountPaid)}`;
+    const remainingLabel =
+      balanceDue <= 0 ? '₹0 (Fully Paid)' : `₹${formatInrAmount(balanceDue)}`;
+
+    result = await postTemplateMessage({
+      baseUrl,
+      accessToken,
+      recipient,
+      templateName: balanceTemplateName,
+      templateLang: balanceTemplateLang,
+      mediaId,
+      filename,
+      bodyTexts: [
+        customerName,
+        paymentPhrase,
+        receiptId.toUpperCase(),
+        eventDate,
+        totalPaidLabel,
+        remainingLabel,
+      ],
+    });
+
+    // Fallback to the original template if `booking_balance_receipt` is still pending Meta approval
+    const errCode = Number(result.data?.error?.code || 0);
+    const errMsg = String(result.data?.error?.message || '');
+    const isTemplateUnavailable =
+      !result.ok &&
+      ([132001, 132000, 132015].includes(errCode) ||
+        /template.*not exist|not found|paused|rejected/i.test(errMsg));
+
+    if (isTemplateUnavailable && balanceTemplateName !== initialTemplateName) {
+      console.warn(
+        `Template "${balanceTemplateName}" is not active yet (${errMsg}). Falling back to "${initialTemplateName}".`,
+      );
+      result = await postTemplateMessage({
+        baseUrl,
+        accessToken,
+        recipient,
+        templateName: initialTemplateName,
+        templateLang,
+        mediaId,
+        filename,
+        bodyTexts: [
+          customerName,
+          receiptId.toUpperCase(),
+          eventDate,
+          totalAmount,
+        ],
+      });
+    }
+  } else {
+    result = await postTemplateMessage({
+      baseUrl,
+      accessToken,
+      recipient,
+      templateName: initialTemplateName,
+      templateLang,
+      mediaId,
+      filename,
+      bodyTexts: [
+        customerName,
+        receiptId.toUpperCase(),
+        eventDate,
+        totalAmount,
+      ],
+    });
+  }
+
+  if (!result.ok) {
+    const errCode = result.data?.error?.code
+      ? ` (#${result.data.error.code})`
+      : '';
+    const errMsg = result.data?.error?.message || `HTTP ${result.status}`;
     throw new Error(`Meta message send failed${errCode}: ${errMsg}`);
   }
 
   return {
     sent: true,
-    messageId: data.messages?.[0]?.id || '',
+    messageId: result.data.messages?.[0]?.id || '',
   };
 }
 

@@ -2,13 +2,21 @@ const sendEmail = require('./email');
 const generateReceiptPdf = require('./receiptPdf');
 
 function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  }[character]));
+  return String(value ?? '').replace(
+    /[&<>"']/g,
+    character =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[character],
+  );
 }
 
 function money(value) {
-  return `INR ${new Intl.NumberFormat('en-IN', {
+  return `₹${new Intl.NumberFormat('en-IN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(Number(value) || 0)}`;
@@ -19,7 +27,10 @@ function formatDate(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return 'To be confirmed';
   return new Intl.DateTimeFormat('en-IN', {
-    timeZone: 'Asia/Kolkata', day: '2-digit', month: 'long', year: 'numeric',
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
   }).format(date);
 }
 
@@ -27,36 +38,102 @@ function customerOf(booking) {
   return booking.user || booking.clientDetails || {};
 }
 
-async function sendBookingReceiptEmail(booking) {
+async function sendBookingReceiptEmail(booking, options = {}) {
   const customer = customerOf(booking);
   const email = String(customer.email || '').trim();
   if (!email) return { sent: false, reason: 'no_customer_email' };
 
-  const receiptNumber = String(booking._id || booking.id || booking.razorpayPaymentId || 'RRS-RECEIPT');
+  const receiptNumber = String(
+    booking._id || booking.id || booking.razorpayPaymentId || 'RRS-RECEIPT',
+  );
+  const shortCode = `RRS-${receiptNumber.slice(-8).toUpperCase()}`;
   const customerName = customer.name || 'Customer';
-  const packageName = booking.package?.name || booking.packageName || 'Photography package';
+  const packageName =
+    booking.package?.name || booking.packageName || 'Photography package';
   const packagePrice = Number(booking.price || 0);
-  const amountPaid = booking.amountPaid !== undefined && booking.amountPaid !== null
-    ? Number(booking.amountPaid)
-    : (booking.paymentStatus === 'paid' ? packagePrice : Math.max(packagePrice - Number(booking.balanceDue || 0), 0));
-  const balanceDue = booking.balanceDue !== undefined && booking.balanceDue !== null
-    ? Number(booking.balanceDue)
-    : Math.max(packagePrice - amountPaid, 0);
-  const paymentStatus = balanceDue <= 0 ? 'Fully paid' : 'Payment received';
+  const amountPaid =
+    booking.amountPaid !== undefined && booking.amountPaid !== null
+      ? Number(booking.amountPaid)
+      : booking.paymentStatus === 'paid'
+        ? packagePrice
+        : Math.max(packagePrice - Number(booking.balanceDue || 0), 0);
+  const balanceDue =
+    booking.balanceDue !== undefined && booking.balanceDue !== null
+      ? Number(booking.balanceDue)
+      : Math.max(packagePrice - amountPaid, 0);
+
+  const entries = Array.isArray(booking.paymentEntries)
+    ? booking.paymentEntries
+    : [];
+  const isBalancePayment =
+    options.isBalancePayment !== undefined
+      ? Boolean(options.isBalancePayment)
+      : entries.length > 1;
+  const latestEntry = entries.length ? entries[entries.length - 1] : null;
+  const latestPaymentAmount =
+    options.latestPaymentAmount !== undefined &&
+    options.latestPaymentAmount !== null
+      ? Number(options.latestPaymentAmount)
+      : Number(latestEntry?.amount || 0);
+
+  const paymentStatus = balanceDue <= 0 ? 'Fully Paid' : 'Partially Paid';
   const eventDate = formatDate(booking.eventDate);
   const pdf = generateReceiptPdf(booking);
   const filename = `Radha-Rani-Studio-Receipt-${receiptNumber.slice(-12)}.pdf`;
 
+  let subject;
+  let heading;
+  let leadMessage;
+  let attachmentNote;
+
+  if (isBalancePayment && balanceDue <= 0) {
+    subject = `Remaining Amount Received (Paid in Full) — Updated Receipt ${shortCode}`;
+    heading = `Final Payment Received, ${customerName}!`;
+    leadMessage = `We have received your remaining amount of ${money(latestPaymentAmount || amountPaid)} toward your booking with Radha Rani Studio. Your booking is now paid in full.`;
+    attachmentNote =
+      'Your updated official payment receipt is attached to this email as a PDF.';
+  } else if (isBalancePayment) {
+    subject = `Payment Received — Updated Receipt ${shortCode}`;
+    heading = `Payment Received, ${customerName}!`;
+    leadMessage = `We have received your payment of ${money(latestPaymentAmount || amountPaid)} toward your booking with Radha Rani Studio.`;
+    attachmentNote =
+      'Your updated official payment receipt with the latest balance summary is attached to this email as a PDF.';
+  } else if (balanceDue <= 0) {
+    subject = `Booking Confirmed (Paid in Full) — Receipt ${shortCode}`;
+    heading = `Thank you, ${customerName}!`;
+    leadMessage = `Thank you for choosing Radha Rani Studio. We have received your full booking payment of ${money(amountPaid)} and confirmed your event date.`;
+    attachmentNote =
+      'Your official payment receipt is attached to this email as a PDF.';
+  } else {
+    subject = `Booking Confirmed (Advance Received) — Receipt ${shortCode}`;
+    heading = `Thank you, ${customerName}!`;
+    leadMessage = `Thank you for choosing Radha Rani Studio. We have received your booking advance of ${money(amountPaid)} and reserved your event date.`;
+    attachmentNote =
+      'Your official payment receipt is attached to this email as a PDF.';
+  }
+
+  const latestPaymentRowText =
+    isBalancePayment && latestPaymentAmount > 0
+      ? [`Latest payment received: ${money(latestPaymentAmount)}`]
+      : [];
+
+  const latestPaymentRowHtml =
+    isBalancePayment && latestPaymentAmount > 0
+      ? `<tr><td style="padding:9px 0;color:#7a6f65;border-bottom:1px solid #eee7df;">Latest payment received</td><td style="padding:9px 0;text-align:right;border-bottom:1px solid #eee7df;font-weight:bold;color:#28734f;">${money(latestPaymentAmount)}</td></tr>`
+      : '';
+
   const text = [
     `Hello ${customerName},`,
     '',
-    'Thank you for choosing Radha Rani Studio. We appreciate your trust and look forward to capturing your special moments.',
+    leadMessage,
     '',
-    'Your official payment receipt is attached as a PDF.',
+    attachmentNote,
+    `Receipt No: ${shortCode}`,
     `Package: ${packageName}`,
     `Event date: ${eventDate}`,
     `Package value: ${money(packagePrice)}`,
-    `Amount received to date: ${money(amountPaid)}`,
+    ...latestPaymentRowText,
+    `Total amount received: ${money(amountPaid)}`,
     `Remaining balance: ${money(balanceDue)}`,
     `Payment status: ${paymentStatus}`,
     '',
@@ -71,18 +148,21 @@ async function sendBookingReceiptEmail(booking) {
       <div style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e9e1d6;border-radius:12px;overflow:hidden;">
         <div style="padding:26px 30px 20px;text-align:center;border-bottom:2px solid #c18b35;">
           <div style="font-family:Georgia,serif;font-size:22px;letter-spacing:2px;font-weight:bold;">RADHA RANI STUDIO</div>
-          <div style="margin-top:7px;color:#84766a;font-size:13px;">Wedding Photography &amp; Videography</div>
+          <div style="margin-top:7px;color:#84766a;font-size:13px;">Wedding Photography &amp; Cinematography</div>
         </div>
         <div style="padding:28px 30px;">
-          <h2 style="margin:0 0 18px;font-family:Georgia,serif;font-size:25px;">Thank you, ${escapeHtml(customerName)}!</h2>
-          <p style="line-height:1.65;color:#5e554d;">Thank you for choosing Radha Rani Studio. We appreciate your trust and look forward to capturing your special moments.</p>
-          <p style="line-height:1.65;color:#5e554d;">Your official payment receipt is attached to this email as a PDF.</p>
+          <h2 style="margin:0 0 18px;font-family:Georgia,serif;font-size:24px;">${escapeHtml(heading)}</h2>
+          <p style="line-height:1.65;color:#5e554d;">${escapeHtml(leadMessage)}</p>
+          <p style="line-height:1.65;color:#5e554d;">${escapeHtml(attachmentNote)}</p>
           <table role="presentation" style="width:100%;border-collapse:collapse;margin:20px 0;">
+            <tr><td style="padding:9px 0;color:#7a6f65;border-bottom:1px solid #eee7df;">Receipt No</td><td style="padding:9px 0;text-align:right;border-bottom:1px solid #eee7df;font-weight:bold;">${escapeHtml(shortCode)}</td></tr>
             <tr><td style="padding:9px 0;color:#7a6f65;border-bottom:1px solid #eee7df;">Package</td><td style="padding:9px 0;text-align:right;border-bottom:1px solid #eee7df;font-weight:bold;">${escapeHtml(packageName)}</td></tr>
             <tr><td style="padding:9px 0;color:#7a6f65;border-bottom:1px solid #eee7df;">Event date</td><td style="padding:9px 0;text-align:right;border-bottom:1px solid #eee7df;font-weight:bold;">${escapeHtml(eventDate)}</td></tr>
-            <tr><td style="padding:9px 0;color:#7a6f65;border-bottom:1px solid #eee7df;">Package value</td><td style="padding:9px 0;text-align:right;border-bottom:1px solid #eee7df;font-weight:bold;">${money(packagePrice)}</td></tr>
-            <tr><td style="padding:9px 0;color:#7a6f65;border-bottom:1px solid #eee7df;">Amount received</td><td style="padding:9px 0;text-align:right;border-bottom:1px solid #eee7df;font-weight:bold;color:#28734f;">${money(amountPaid)}</td></tr>
-            <tr><td style="padding:9px 0;color:#7a6f65;">Remaining balance</td><td style="padding:9px 0;text-align:right;font-weight:bold;">${money(balanceDue)}</td></tr>
+            <tr><td style="padding:9px 0;color:#7a6f65;border-bottom:1px solid #eee7df;">Total booking value</td><td style="padding:9px 0;text-align:right;border-bottom:1px solid #eee7df;font-weight:bold;">${money(packagePrice)}</td></tr>
+            ${latestPaymentRowHtml}
+            <tr><td style="padding:9px 0;color:#7a6f65;border-bottom:1px solid #eee7df;">Total received</td><td style="padding:9px 0;text-align:right;border-bottom:1px solid #eee7df;font-weight:bold;color:#28734f;">${money(amountPaid)}</td></tr>
+            <tr><td style="padding:9px 0;color:#7a6f65;border-bottom:1px solid #eee7df;">Remaining balance</td><td style="padding:9px 0;text-align:right;border-bottom:1px solid #eee7df;font-weight:bold;">${money(balanceDue)}</td></tr>
+            <tr><td style="padding:9px 0;color:#7a6f65;">Payment status</td><td style="padding:9px 0;text-align:right;font-weight:bold;color:${balanceDue <= 0 ? '#28734f' : '#a87515'};">${escapeHtml(paymentStatus)}</td></tr>
           </table>
           <p style="font-size:13px;line-height:1.6;color:#7a6f65;">For any corrections or assistance, contact us at +91 7458006822 or radharanistudio2026@gmail.com.</p>
           <p style="margin:24px 0 0;line-height:1.6;">Warm regards,<br><strong>Radha Rani Studio</strong></p>
@@ -92,7 +172,7 @@ async function sendBookingReceiptEmail(booking) {
 
   await sendEmail({
     email,
-    subject: `Thank you for booking with Radha Rani Studio - Receipt ${receiptNumber.slice(-12)}`,
+    subject,
     message: text,
     html,
     attachments: [{ filename, content: pdf, contentType: 'application/pdf' }],
