@@ -16,7 +16,7 @@ hamburger.addEventListener("click", () => {
   bar2.classList.toggle("animateBar2");
   bar3.classList.toggle("animateBar3");
   mobileNav.classList.toggle("openDrawer");
-  navShadow.classList.toggle("nav-shadow");
+  navShadow?.classList.toggle("nav-shadow");
 });
 
 //NOTES 1 - Take notes from this section
@@ -167,34 +167,28 @@ videoTargets.forEach((video) => videoObserver.observe(video));
 
 /////////////////////////////////////////////////////////////
 // Smooth scroll
+
+// Smooth scroll (only intercept in-page #section links)
+function handleSectionSmoothScroll(e) {
+  const link = e.target.closest("a.nav__link");
+  if (!link) return;
+  const id = link.getAttribute("href");
+  if (!id || !id.startsWith("#") || id.length <= 1) return;
+
+  const target = document.querySelector(id);
+  if (!target) return;
+
+  e.preventDefault();
+  target.scrollIntoView({ behavior: "smooth" });
+}
+
 document
   .querySelector(".updated-navbar")
-  .addEventListener("click", function (e) {
-    console.log(e.target);
-    e.preventDefault();
+  ?.addEventListener("click", handleSectionSmoothScroll);
 
-    // Matching stratedy
-    if (e.target.classList.contains("nav__link")) {
-      const id = e.target.getAttribute("href");
-      console.log(id);
-
-      document.querySelector(id).scrollIntoView({
-        behavior: "smooth",
-      });
-    }
-  });
-
-document.querySelector(".mobileNav").addEventListener("click", function (e) {
-  if (e.target.classList.contains("nav__link")) {
-    e.preventDefault();
-
-    const id = e.target.getAttribute("href");
-
-    document.querySelector(id).scrollIntoView({
-      behavior: "smooth",
-    });
-  }
-});
+document
+  .querySelector(".mobileNav")
+  ?.addEventListener("click", handleSectionSmoothScroll);
 
 /////////////////////////////////////////////////////////////////
 // Reveal sections
@@ -639,13 +633,27 @@ const mobileAccountTrigger = document.getElementById("mobile-account-trigger");
 const mobileAccountActions = document.getElementById("mobile-account-actions");
 const mobileAccountName = document.getElementById("mobile-account-name");
 
+function getClientGalleryUrl() {
+  const email = String(localStorage.getItem("userEmail") || "").trim();
+  return email
+    ? `./clientGallery.html?email=${encodeURIComponent(email)}`
+    : "./clientGallery.html";
+}
+
 function renderAccountNavigation() {
   const token = localStorage.getItem("token");
   const storedName = localStorage.getItem("userName");
   const name = (storedName || "Account").trim() || "Account";
+  const galleryUrl = getClientGalleryUrl();
 
   if (desktopAccountName) desktopAccountName.textContent = name;
   if (mobileAccountName) mobileAccountName.textContent = name;
+
+  document
+    .querySelectorAll('a[data-account-action="gallery"]')
+    .forEach((link) => {
+      link.setAttribute("href", galleryUrl);
+    });
 
   desktopLoginButton?.classList.toggle("hidden", Boolean(token));
   desktopAccountTrigger?.classList.toggle("hidden", !token);
@@ -656,8 +664,6 @@ function renderAccountNavigation() {
 function closeAccountMenu() {
   desktopAccountMenu?.classList.add("hidden");
   desktopAccountTrigger?.setAttribute("aria-expanded", "false");
-  mobileAccountActions?.classList.add("hidden");
-  mobileAccountTrigger?.setAttribute("aria-expanded", "false");
 }
 
 renderAccountNavigation();
@@ -1117,18 +1123,11 @@ registerForm.addEventListener("submit", async (e) => {
 });
 
 // Account menu interactions. These actions do not change booking/payment code.
+// Account menu interactions. These actions do not change booking/payment code.
 desktopAccountTrigger?.addEventListener("click", () => {
   const isOpen = !desktopAccountMenu?.classList.contains("hidden");
   desktopAccountMenu?.classList.toggle("hidden", isOpen);
   desktopAccountTrigger.setAttribute("aria-expanded", String(!isOpen));
-});
-
-mobileAccountTrigger?.addEventListener("click", (event) => {
-  event.preventDefault();
-  event.stopPropagation();
-  const isOpen = !mobileAccountActions?.classList.contains("hidden");
-  mobileAccountActions?.classList.toggle("hidden", isOpen);
-  mobileAccountTrigger.setAttribute("aria-expanded", String(!isOpen));
 });
 
 document.addEventListener("click", (event) => {
@@ -1149,10 +1148,7 @@ document.querySelectorAll('[data-account-action="gallery"]').forEach((item) => {
     bar2?.classList.remove("animateBar2");
     bar3?.classList.remove("animateBar3");
 
-    const email = String(localStorage.getItem("userEmail") || "").trim();
-    window.location.href = email
-      ? `clientGallery.html?email=${encodeURIComponent(email)}`
-      : "clientGallery.html";
+    window.location.assign(getClientGalleryUrl());
   });
 });
 

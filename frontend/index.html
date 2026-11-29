@@ -134,7 +134,10 @@
             <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
           </button>
           <div class="account-menu hidden" id="desktop-account-menu">
-            <a href="#" class="account-menu-item" data-account-action="gallery"
+            <a
+              href="./clientGallery.html"
+              class="account-menu-item"
+              data-account-action="gallery"
               >View Gallery</a
             >
             <button
@@ -256,7 +259,7 @@
       </div>
     </div>
 
-    <div class="mobileNav opendrawer">
+    <div class="mobileNav">
       <a class="mobileNavLinks nav__link" href="#portfolio">Portfolio</a>
       <a class="mobileNavLinks nav__link" href="#about-me">About Me</a>
       <a class="mobileNavLinks nav__link" href="#tariffs">Price</a>
@@ -266,38 +269,32 @@
         >Admin Login</a
       >
       <a
-        class="mobileNavLinks nav__link show-modal"
+        class="mobileNavLinks show-modal"
         id="mobile-login-link"
         href="javascript:void(0)"
         >Login</a
       >
       <div class="mobile-account-links hidden" id="mobile-account-links">
-        <button
-          type="button"
-          class="mobile-account-identity"
-          id="mobile-account-trigger"
-          aria-expanded="false"
-          aria-controls="mobile-account-actions"
-        >
+        <div class="mobile-account-identity">
+          <i class="fa-regular fa-circle-user" aria-hidden="true"></i>
           <span id="mobile-account-name">Account</span>
-          <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
-        </button>
-        <div class="mobile-account-actions hidden" id="mobile-account-actions">
+        </div>
+        <div class="mobile-account-actions" id="mobile-account-actions">
           <a
-            class="mobileNavLinks nav__link"
-            href="#"
+            class="mobileNavLinks mobile-account-btn"
+            href="./clientGallery.html"
             data-account-action="gallery"
             >View Gallery</a
           >
-          <a
-            class="mobileNavLinks nav__link"
-            href="javascript:void(0)"
+          <button
+            type="button"
+            class="mobileNavLinks mobile-account-btn mobile-logout-btn"
             data-account-action="logout"
-            >Log Out</a
           >
+            Log Out
+          </button>
         </div>
       </div>
-      <!--NOTES Prevent hreft default behaviour -->
     </div>
 
     <!-- ////////////////////////////////////////////////// -->
