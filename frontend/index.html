@@ -1971,6 +1971,7 @@
     </div>
 
     <!-- Branded booking receipt, shown only after payment verification succeeds -->
+    <!-- Branded booking receipt, shown only after payment verification succeeds -->
     <div
       class="receipt-overlay hidden"
       id="booking-receipt-overlay"
@@ -1991,103 +1992,192 @@
         >
           &times;
         </button>
+
         <div class="receipt-paper" id="booking-receipt-paper">
-          <div class="receipt-brand">
-            <img src="images/favicon-transparent.png" alt="" />
-            <p>RADHA RANI STUDIO</p>
-            <span>Wedding Photography &amp; Videography</span>
-          </div>
-          <div class="receipt-status">
-            <span aria-hidden="true">✓</span>
-            <div>
-              <h2 id="booking-receipt-title">Payment receipt</h2>
-              <p id="booking-receipt-status">Payment verified</p>
+          <div class="receipt-frame-inner">
+            <div class="receipt-body-top">
+              <!-- Editorial Two-Column Header -->
+              <header class="receipt-header">
+                <div class="receipt-brand">
+                  <img
+                    src="images/favicon-transparent.png"
+                    alt="Radha Rani Studio logo"
+                  />
+                  <div class="receipt-brand-copy">
+                    <p class="receipt-studio-name">RADHA RANI STUDIO</p>
+                    <p class="receipt-studio-tagline">
+                      Wedding Photography &amp; Cinematography
+                    </p>
+                    <p class="receipt-studio-address">
+                      Vishukiya, Ratanpura, Mau, Uttar Pradesh 221706
+                    </p>
+                  </div>
+                </div>
+
+                <div class="receipt-meta">
+                  <h2 id="booking-receipt-title">PAYMENT RECEIPT</h2>
+                  <span
+                    class="receipt-status-pill is-paid"
+                    id="booking-receipt-status"
+                    >FULLY PAID</span
+                  >
+                  <p class="receipt-meta-code">
+                    Receipt No:
+                    <strong id="receipt-short-code">RRS-RECEIPT</strong>
+                  </p>
+                  <p class="receipt-meta-issued">
+                    Issued: <span id="receipt-issued-at">—</span>
+                  </p>
+                </div>
+              </header>
+
+              <p class="receipt-note">
+                Thank you for choosing Radha Rani Studio. Please retain this
+                official receipt for your event records.
+              </p>
+
+              <!-- Hero Amount Summary Card -->
+              <div class="receipt-hero-card">
+                <div class="receipt-hero-primary">
+                  <span class="receipt-eyebrow">TOTAL AMOUNT RECEIVED</span>
+                  <strong id="receipt-amount">₹0.00</strong>
+                </div>
+                <div class="receipt-hero-metrics">
+                  <div class="receipt-hero-metric">
+                    <span>TOTAL PACKAGE</span>
+                    <strong id="receipt-package-total">₹0.00</strong>
+                  </div>
+                  <div class="receipt-hero-metric">
+                    <span>REMAINING BALANCE</span>
+                    <strong id="receipt-balance-due">₹0.00</strong>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Side-by-Side Client & Booking Detail Cards -->
+              <div class="receipt-cards-grid">
+                <div class="receipt-info-card">
+                  <h3>CLIENT DETAILS</h3>
+                  <p class="receipt-card-heading" id="receipt-customer">—</p>
+                  <dl class="receipt-card-list">
+                    <div>
+                      <dt>Email:</dt>
+                      <dd id="receipt-email">—</dd>
+                    </div>
+                    <div>
+                      <dt>Mobile:</dt>
+                      <dd id="receipt-phone">Not provided</dd>
+                    </div>
+                    <div>
+                      <dt>Ref ID:</dt>
+                      <dd class="receipt-ref-id" id="receipt-number">—</dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <div class="receipt-info-card">
+                  <h3>BOOKING DETAILS</h3>
+                  <p class="receipt-card-heading" id="receipt-package">—</p>
+                  <dl class="receipt-card-list">
+                    <div>
+                      <dt>Date:</dt>
+                      <dd class="receipt-event-date" id="receipt-event-date">
+                        —
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Venue:</dt>
+                      <dd id="receipt-venue">
+                        To be confirmed with the studio
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
+
+              <!-- Payment Summary Ledger -->
+              <section class="receipt-section">
+                <h3 class="receipt-section-title">PAYMENT SUMMARY</h3>
+                <table class="receipt-table receipt-ledger-table">
+                  <thead>
+                    <tr>
+                      <th>DESCRIPTION</th>
+                      <th class="is-right">AMOUNT</th>
+                    </tr>
+                  </thead>
+                  <tbody id="receipt-ledger-body"></tbody>
+                  <tfoot>
+                    <tr class="receipt-balance-row">
+                      <td>REMAINING BALANCE DUE</td>
+                      <td class="is-right" id="receipt-ledger-balance">
+                        ₹0.00
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </section>
+
+              <!-- 4-Column Payment History Table -->
+              <section class="receipt-section" id="receipt-history-section">
+                <h3 class="receipt-section-title">PAYMENT HISTORY</h3>
+                <div class="receipt-table-wrap">
+                  <table class="receipt-table receipt-history-table">
+                    <thead>
+                      <tr>
+                        <th class="col-num">#</th>
+                        <th>DATE</th>
+                        <th>METHOD</th>
+                        <th>REFERENCE ID</th>
+                        <th class="is-right">AMOUNT</th>
+                      </tr>
+                    </thead>
+                    <tbody id="receipt-history-body"></tbody>
+                  </table>
+                </div>
+              </section>
             </div>
-          </div>
-          <p class="receipt-note">
-            Thank you for booking with us. Keep this receipt for your records.
-          </p>
-          <div class="receipt-amount-block">
-            <span id="receipt-amount-label">Payment received</span
-            ><strong id="receipt-amount">₹0</strong>
-          </div>
-          <dl class="receipt-details">
-            <div>
-              <dt>Receipt number</dt>
-              <dd id="receipt-number">—</dd>
-            </div>
-            <div>
-              <dt>Customer name</dt>
-              <dd id="receipt-customer">—</dd>
-            </div>
-            <div>
-              <dt>Email address</dt>
-              <dd id="receipt-email">—</dd>
-            </div>
-            <div>
-              <dt>Photography package</dt>
-              <dd id="receipt-package">—</dd>
-            </div>
-            <div id="receipt-base-price-row" class="hidden">
-              <dt>Base package price</dt>
-              <dd id="receipt-base-price">—</dd>
-            </div>
-            <div id="receipt-travel-row" class="hidden">
-              <dt>Travel cost</dt>
-              <dd id="receipt-travel-charge">—</dd>
-            </div>
-            <div>
-              <dt>Total booking price</dt>
-              <dd id="receipt-package-total">—</dd>
-            </div>
-            <div>
-              <dt>Event date</dt>
-              <dd id="receipt-event-date">—</dd>
-            </div>
-            <div>
-              <dt>Venue</dt>
-              <dd id="receipt-venue">To be confirmed with the studio</dd>
-            </div>
-            <div>
-              <dt>Payment ID</dt>
-              <dd id="receipt-payment-id">—</dd>
-            </div>
-            <div>
-              <dt>Payment status</dt>
-              <dd>
-                <span class="receipt-paid" id="receipt-payment-status"
-                  >20% ADVANCE PAID</span
+
+            <!-- Bottom Terms, Signature & Footer -->
+            <div class="receipt-body-bottom">
+              <div class="receipt-signoff-row">
+                <div class="receipt-terms-col">
+                  <h4>TERMS &amp; STUDIO CONTACT</h4>
+                  <p>
+                    Please contact Radha Rani Studio if any detail needs
+                    correction. Event schedule, coverage timings, and venue
+                    logistics should be confirmed directly with the studio.
+                  </p>
+                  <p class="receipt-contact-line">
+                    +91 7458006822 &nbsp;|&nbsp; radharanistudio2026@gmail.com
+                  </p>
+                  <p class="receipt-site-line">https://radharanistudio.in</p>
+                </div>
+
+                <div class="receipt-signature-block">
+                  <img
+                    src="images/signature - Edited.png"
+                    alt="Prashant — Radha Rani Studio authorized signature"
+                    class="receipt-signature-img"
+                  />
+                  <div class="receipt-signature-rule"></div>
+                  <strong>Prashant</strong>
+                  <span class="receipt-signature-caption"
+                    >Authorized Signatory, Radha Rani Studio</span
+                  >
+                </div>
+              </div>
+
+              <footer class="receipt-page-footer">
+                <span>Page 1 of 1</span>
+                <span
+                  >Radha Rani Studio &nbsp;|&nbsp; Official Payment
+                  Receipt</span
                 >
-              </dd>
+              </footer>
             </div>
-            <div>
-              <dt>Remaining balance</dt>
-              <dd id="receipt-balance-due">—</dd>
-            </div>
-            <div>
-              <dt>Receipt issued</dt>
-              <dd id="receipt-issued-at">—</dd>
-            </div>
-          </dl>
-          <p class="receipt-footer-note">
-            Please contact Radha Rani Studio if any detail needs correction.
-            Venue and event logistics should be confirmed directly with the
-            studio.
-          </p>
-          <div class="receipt-signature-block">
-            <img
-              src="images/signature - Edited.png"
-              alt="Prashant — Radha Rani Studio authorized signature"
-              class="receipt-signature-img"
-            />
-            <span class="receipt-signature-caption"
-              >Authorized Signatory · Prashant, Radha Rani Studio</span
-            >
-          </div>
-          <div class="receipt-contact">
-            +91 7458006822 · radharanistudio2026@gmail.com
           </div>
         </div>
+
         <div class="receipt-actions">
           <button
             type="button"

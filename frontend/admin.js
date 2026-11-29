@@ -98,11 +98,103 @@
     return " WhatsApp receipt delivery failed. You can retry from the booking row.";
   }
 
+  function formatReceiptMoney(value) {
+    const amount = Number(value);
+    return `₹${new Intl.NumberFormat("en-IN", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(Number.isFinite(amount) ? amount : 0)}`;
+  }
+
+  function formatReceiptLongDate(value) {
+    if (!value) return "—";
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return "—";
+    return new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+    }).format(d);
+  }
+
+  function formatReceiptShortDate(value) {
+    if (!value) return "—";
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return "—";
+    return new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    }).format(d);
+  }
+
+  function formatReceiptDateTime(value) {
+    const d = value ? new Date(value) : new Date();
+    return new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(Number.isNaN(d.getTime()) ? new Date() : d);
+  }
+
+  function formatShortReceiptCode(rawId) {
+    const clean = String(rawId || "")
+      .replace(/[^a-zA-Z0-9]/g, "")
+      .toUpperCase();
+    return clean ? `RRS-${clean.slice(-8)}` : "RRS-RECEIPT";
+  }
+
+  function buildCleanReceiptVenue(loc, fallbackVenue) {
+    const rawParts = [
+      loc.venueName,
+      loc.addressLine,
+      loc.locality,
+      loc.district,
+      loc.state,
+      loc.pinCode ? `PIN ${loc.pinCode}` : "",
+      loc.landmark ? `Landmark: ${loc.landmark}` : "",
+      loc.country || (loc.venueName ? "India" : ""),
+    ].filter(Boolean);
+
+    const seen = new Set();
+    const deduped = [];
+    rawParts
+      .join(", ")
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .forEach((part) => {
+        const key = part.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          deduped.push(part);
+        }
+      });
+
+    return (
+      deduped.join(", ") || fallbackVenue || "To be confirmed with the studio"
+    );
+  }
+
   function openAdminPrintReceipt(booking) {
-    const client = booking.user || booking.clientDetails || {};
+    const client =
+      booking.user && typeof booking.user === "object"
+        ? booking.user
+        : booking.clientDetails || {};
     const pkg = booking.package || {};
+    const packageName =
+      pkg.name || booking.packageName || "Photography Package";
     const total = Number(booking.price || 0);
     const travelCharge = Number(booking.travelCharge || 0);
+    const hasTravelDistance =
+      booking.travelDistanceKm !== undefined &&
+      booking.travelDistanceKm !== null &&
+      Number.isFinite(Number(booking.travelDistanceKm));
     const basePrice =
       booking.basePackagePrice !== undefined &&
       booking.basePackagePrice !== null
@@ -110,24 +202,27 @@
         : Math.max(total - travelCharge, 0);
     const paid = collectedAmount(booking);
     const balance = outstandingBalance(booking);
-    const statusText =
-      balance <= 0 ? "FULLY PAID" : paid > 0 ? "PARTIALLY PAID" : "PENDING";
-    const loc = booking.eventLocation || {};
-    const venue =
-      [
-        loc.venueName,
-        loc.addressLine,
-        loc.locality,
-        loc.district,
-        loc.state,
-        loc.pinCode ? `PIN ${loc.pinCode}` : "",
-        loc.landmark ? `Landmark: ${loc.landmark}` : "",
-        loc.country || (loc.venueName ? "India" : ""),
-      ]
-        .filter(Boolean)
-        .join(", ") || "To be confirmed with the studio";
 
-    const printWin = window.open("", "_blank", "width=820,height=1050");
+    const statusText =
+      balance <= 0
+        ? "FULLY PAID"
+        : paid > 0
+          ? "PARTIALLY PAID"
+          : "PAYMENT PENDING";
+    const statusClass =
+      balance <= 0 ? "is-paid" : paid > 0 ? "is-partial" : "is-pending";
+
+    const rawReceiptId = String(
+      booking._id || booking.id || booking.razorpayPaymentId || "RRS-RECEIPT",
+    );
+    const shortCode = formatShortReceiptCode(rawReceiptId);
+    const issuedAt = formatReceiptDateTime(new Date());
+    const venue = buildCleanReceiptVenue(
+      booking.eventLocation || {},
+      booking.venue,
+    );
+
+    const printWin = window.open("", "_blank", "width=840,height=1060");
     if (!printWin) {
       setFeedback(
         "Please allow pop-ups in your browser to print the A4 receipt.",
@@ -142,87 +237,694 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
 
+    const logoUrl = new URL(
+      "images/favicon-transparent.png",
+      window.location.href,
+    ).href;
+    const signatureUrl = new URL(
+      "images/signature - Edited.png",
+      window.location.href,
+    ).href;
+
+    const ledgerRows = [];
+    if (travelCharge > 0) {
+      ledgerRows.push({
+        label: `Base Package - ${packageName}`,
+        amount: formatReceiptMoney(basePrice),
+      });
+      ledgerRows.push({
+        label: hasTravelDistance
+          ? `Travel Cost (${booking.travelDistanceKm} km one-way)`
+          : "Travel Cost",
+        amount: formatReceiptMoney(travelCharge),
+      });
+      ledgerRows.push({
+        label: "Total Booking Price",
+        amount: formatReceiptMoney(total),
+        strong: true,
+      });
+    } else if (hasTravelDistance) {
+      ledgerRows.push({
+        label: `Base Package - ${packageName}`,
+        amount: formatReceiptMoney(basePrice),
+      });
+      ledgerRows.push({
+        label: `Travel Cost (Free within 25 km; ${booking.travelDistanceKm} km one-way)`,
+        amount: formatReceiptMoney(0),
+      });
+      ledgerRows.push({
+        label: "Total Booking Price",
+        amount: formatReceiptMoney(total),
+        strong: true,
+      });
+    } else {
+      ledgerRows.push({
+        label: `Photography Package - ${packageName}`,
+        amount: formatReceiptMoney(total),
+      });
+    }
+
+    ledgerRows.push({
+      label: "Total Amount Received",
+      amount: formatReceiptMoney(paid),
+      strong: true,
+      paid: true,
+    });
+
+    const ledgerHtml = ledgerRows
+      .map(
+        (row) => `
+          <tr>
+            <td class="${row.strong ? "is-strong" : ""}">${esc(row.label)}</td>
+            <td class="is-right ${row.paid ? "is-paid-value" : "is-strong"}">${esc(row.amount)}</td>
+          </tr>
+        `,
+      )
+      .join("");
+
+    const historyEntries =
+      Array.isArray(booking.paymentEntries) && booking.paymentEntries.length > 0
+        ? booking.paymentEntries
+        : paid > 0
+          ? [
+              {
+                paidAt: booking.updatedAt || booking.createdAt || new Date(),
+                method:
+                  booking.paymentMethod ||
+                  (booking.bookingSource === "offline"
+                    ? "offline"
+                    : "razorpay"),
+                referenceId:
+                  booking.razorpayPaymentId || booking.paymentReference || "—",
+                amount: paid,
+              },
+            ]
+          : [];
+
+    const historySectionHtml = historyEntries.length
+      ? `
+        <section class="receipt-section">
+          <h3 class="receipt-section-title">PAYMENT HISTORY</h3>
+          <table class="receipt-table receipt-history-table">
+            <thead>
+              <tr>
+                <th class="col-num">#</th>
+                <th>DATE</th>
+                <th>METHOD</th>
+                <th>REFERENCE ID</th>
+                <th class="is-right">AMOUNT</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${historyEntries
+                .map((entry, idx) => {
+                  const method = String(entry.method || "payment")
+                    .replace(/_/g, " ")
+                    .toUpperCase();
+                  return `
+                    <tr>
+                      <td class="col-num">${idx + 1}</td>
+                      <td>${esc(formatReceiptShortDate(entry.paidAt))}</td>
+                      <td class="col-method">${esc(method)}</td>
+                      <td class="col-ref">${esc(entry.referenceId || "—")}</td>
+                      <td class="is-right col-amount">${esc(formatReceiptMoney(entry.amount))}</td>
+                    </tr>
+                  `;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </section>
+      `
+      : "";
+
     printWin.document.write(`<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Receipt - ${esc(booking._id)}</title>
+  <title>Receipt - ${esc(shortCode)}</title>
   <style>
-    @page { size: A4 portrait; margin: 10mm; }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: "Open Sans", Arial, sans-serif; color: #312418; background: #fff; }
-    .sheet {
-      height: 277mm;
-      border: 1.5px solid #d8c298;
-      border-radius: 6px;
-      padding: 9mm 11mm;
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      color: #29211a;
+      font-family: "Open Sans", "Segoe UI", Arial, sans-serif;
+    }
+    body {
+      padding: 6.5mm;
+    }
+    .receipt-paper {
+      display: flex;
+      width: 100%;
+      min-height: 282mm;
+      padding: 4.5px;
+      border: 1.5px solid #312418;
+      border-radius: 8px;
+      background: #ffffff;
+    }
+    .receipt-frame-inner {
+      flex: 1 1 auto;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      overflow: hidden;
+      gap: 18px;
+      width: 100%;
+      padding: 9mm 10mm 7mm;
+      border: 0.9px solid #e1a932;
+      border-radius: 5px;
+      background: #ffffff;
     }
-    .brand { text-align: center; border-bottom: 2px solid #e1a932; padding-bottom: 10px; }
-    .brand h1 { margin: 4px 0 2px; font-family: "Roboto Slab", Georgia, serif; letter-spacing: 2px; font-size: 19px; }
-    .brand p { margin: 0; color: #776b5d; font-size: 11.5px; }
-    .top-row { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 8px; }
-    .top-row h2 { margin: 0; font-family: "Roboto Slab", Georgia, serif; font-size: 20px; }
-    .badge { background: #eaf5ed; color: #24603c; padding: 4px 10px; border-radius: 999px; font-size: 10.5px; font-weight: 700; }
-    .amt-box { background: #f8f3e8; border-radius: 8px; padding: 12px 15px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-    .amt-box span { font-size: 13px; color: #5f5347; }
-    .amt-box strong { font-size: 22px; }
-    dl { margin: 0; flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; }
-    dl > div { display: grid; grid-template-columns: 36% 64%; gap: 10px; padding: 7px 0; border-bottom: 1px solid #eee7dd; font-size: 12.5px; }
-    dt { color: #776b5d; }
-    dd { margin: 0; text-align: right; font-weight: 600; word-break: break-word; }
-    .signoff { display: flex; justify-content: flex-end; align-items: flex-end; margin-top: 12px; }
-    .sig-box { text-align: right; }
-    .sig-box img { max-height: 76px; max-width: 220px; object-fit: contain; display: block; margin-left: auto; }
-    .sig-box small { display: block; color: #776b5d; font-weight: 600; margin-top: 3px; font-size: 11px; }
-    .foot { margin-top: 10px; border-top: 1px solid #eadfce; padding-top: 8px; text-align: center; font-size: 11px; color: #5f5347; }
+    .receipt-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1.5px solid #e1a932;
+    }
+    .receipt-brand {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      min-width: 0;
+    }
+    .receipt-brand img {
+      width: 46px;
+      height: 46px;
+      flex: 0 0 46px;
+      object-fit: contain;
+    }
+    .receipt-brand-copy p {
+      margin: 0;
+      line-height: 1.3;
+    }
+    .receipt-studio-name {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #312418;
+    }
+    .receipt-studio-tagline {
+      margin-top: 2px;
+      font-family: Georgia, "Times New Roman", serif;
+      font-style: italic;
+      font-size: 13px;
+      color: #a87515;
+    }
+    .receipt-studio-address {
+      margin-top: 3px;
+      font-size: 11px;
+      color: #74695d;
+    }
+    .receipt-meta {
+      text-align: right;
+      flex: 0 0 auto;
+    }
+    .receipt-meta h2 {
+      margin: 0 0 6px;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: #312418;
+    }
+    .receipt-status-pill {
+      display: inline-block;
+      padding: 3px 11px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    .receipt-status-pill.is-paid {
+      background: #eaf5ed;
+      border: 1px solid #c6e4ce;
+      color: #24603c;
+    }
+    .receipt-status-pill.is-partial {
+      background: #fef7e6;
+      border: 1px solid #eed8a6;
+      color: #9e680f;
+    }
+    .receipt-status-pill.is-pending {
+      background: #fff1ef;
+      border: 1px solid #efc4bf;
+      color: #8d2822;
+    }
+    .receipt-meta-code,
+    .receipt-meta-issued {
+      margin: 2px 0 0;
+      font-size: 11px;
+      line-height: 1.35;
+    }
+    .receipt-meta-code {
+      color: #29211a;
+    }
+    .receipt-meta-issued {
+      color: #74695d;
+    }
+    .receipt-note {
+      margin: 12px 0 14px;
+      font-family: Georgia, "Times New Roman", serif;
+      font-style: italic;
+      font-size: 12.5px;
+      color: #74695d;
+    }
+    .receipt-hero-card {
+      display: grid;
+      grid-template-columns: 1fr 240px;
+      align-items: center;
+      gap: 16px;
+      padding: 14px 16px 14px 20px;
+      border: 1px solid #e6dccc;
+      border-left: 4px solid #e1a932;
+      border-radius: 8px;
+      background: #fdfaf4;
+      margin-bottom: 16px;
+    }
+    .receipt-hero-primary {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .receipt-eyebrow {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #74695d;
+    }
+    .receipt-hero-primary strong {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 27px;
+      color: #312418;
+      line-height: 1.15;
+    }
+    .receipt-hero-metrics {
+      padding-left: 14px;
+      border-left: 1px solid #e6dccc;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .receipt-hero-metric {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+    }
+    .receipt-hero-metric + .receipt-hero-metric {
+      padding-top: 8px;
+      border-top: 1px solid #ece6dd;
+    }
+    .receipt-hero-metric span {
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #74695d;
+      white-space: nowrap;
+    }
+    .receipt-hero-metric strong {
+      font-size: 13px;
+      color: #29211a;
+      white-space: nowrap;
+    }
+    .receipt-hero-metric strong.is-paid {
+      color: #24603c;
+    }
+    .receipt-hero-metric strong.is-due {
+      color: #a87515;
+    }
+    .receipt-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .receipt-info-card {
+      padding: 12px 14px;
+      border: 1px solid #e6dccc;
+      border-radius: 7px;
+      background: #fdfaf4;
+    }
+    .receipt-info-card h3 {
+      margin: 0 0 8px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid #ece6dd;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #a87515;
+    }
+    .receipt-card-heading {
+      margin: 0 0 8px;
+      font-size: 14px;
+      font-weight: 700;
+      color: #312418;
+      line-height: 1.3;
+    }
+    .receipt-card-list {
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .receipt-card-list > div {
+      display: grid;
+      grid-template-columns: 46px minmax(0, 1fr);
+      gap: 6px;
+      font-size: 11.5px;
+      line-height: 1.4;
+    }
+    .receipt-card-list dt {
+      font-weight: 700;
+      color: #74695d;
+    }
+    .receipt-card-list dd {
+      margin: 0;
+      color: #29211a;
+      overflow-wrap: anywhere;
+    }
+    .receipt-card-list dd.receipt-event-date {
+      font-weight: 700;
+    }
+    .receipt-card-list dd.receipt-ref-id {
+      font-size: 10.5px;
+      color: #8c8276;
+    }
+    .receipt-section {
+      margin-bottom: 16px;
+    }
+    .receipt-section-title {
+      margin: 0 0 8px;
+      padding-bottom: 5px;
+      border-bottom: 1px solid #e6dccc;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #a87515;
+    }
+    .receipt-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .receipt-table th,
+    .receipt-table td {
+      padding: 7px 10px;
+      text-align: left;
+      border-bottom: 1px solid #ece6dd;
+      vertical-align: top;
+    }
+    .receipt-table th.is-right,
+    .receipt-table td.is-right {
+      text-align: right;
+      white-space: nowrap;
+    }
+    .receipt-ledger-table thead th {
+      background: #312418;
+      color: #ffffff;
+      font-size: 10.5px;
+      letter-spacing: 0.06em;
+      border-bottom: 0;
+    }
+    .receipt-ledger-table tbody tr:nth-child(even) {
+      background: #fdfaf4;
+    }
+    .receipt-ledger-table tbody td.is-strong {
+      font-weight: 700;
+      color: #312418;
+    }
+    .receipt-ledger-table tbody td.is-paid-value {
+      font-weight: 700;
+      color: #24603c;
+    }
+    .receipt-balance-row td {
+      background: #f7f1e5;
+      border-top: 1px solid #e6dccc;
+      border-bottom: 1px solid #e6dccc;
+      font-weight: 700;
+      color: #312418;
+      padding: 9px 10px;
+    }
+    .receipt-balance-row td.is-right {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 14px;
+    }
+    .receipt-balance-row td.is-paid {
+      color: #24603c;
+    }
+    .receipt-balance-row td.is-due {
+      color: #a87515;
+    }
+    .receipt-history-table thead th {
+      background: #f7f1e5;
+      color: #312418;
+      font-size: 10.5px;
+      letter-spacing: 0.05em;
+      border-top: 1px solid #e6dccc;
+      border-bottom: 1px solid #e6dccc;
+    }
+    .receipt-history-table tbody tr:nth-child(even) {
+      background: #fdfaf4;
+    }
+    .receipt-history-table .col-num {
+      width: 28px;
+      color: #74695d;
+    }
+    .receipt-history-table td.col-method {
+      font-weight: 700;
+      color: #312418;
+    }
+    .receipt-history-table td.col-ref {
+      color: #74695d;
+      overflow-wrap: anywhere;
+    }
+    .receipt-history-table td.col-amount {
+      font-weight: 700;
+    }
+    .receipt-signoff-row {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 20px;
+      padding-top: 14px;
+      border-top: 1.2px solid #e1a932;
+    }
+    .receipt-terms-col {
+      flex: 1 1 auto;
+      max-width: 340px;
+    }
+    .receipt-terms-col h4 {
+      margin: 0 0 6px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      color: #a87515;
+    }
+    .receipt-terms-col p {
+      margin: 0;
+      font-size: 11px;
+      line-height: 1.45;
+      color: #74695d;
+    }
+    .receipt-contact-line {
+      margin-top: 8px !important;
+      font-weight: 700;
+      color: #312418 !important;
+    }
+    .receipt-site-line {
+      margin-top: 2px !important;
+      color: #a87515 !important;
+    }
+    .receipt-signature-block {
+      flex: 0 0 220px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      text-align: right;
+      gap: 3px;
+    }
+    .receipt-signature-img {
+      width: 142px;
+      max-width: 100%;
+      height: auto;
+      max-height: 54px;
+      object-fit: contain;
+    }
+    .receipt-signature-rule {
+      width: 100%;
+      height: 1px;
+      background: #e6dccc;
+      margin: 2px 0 3px;
+    }
+    .receipt-signature-block strong {
+      font-size: 12.5px;
+      color: #312418;
+    }
+    .receipt-signature-caption {
+      color: #74695d;
+      font-size: 10.5px;
+    }
+    .receipt-page-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 16px;
+      padding-top: 8px;
+      border-top: 1px solid #ece6dd;
+      font-size: 10.5px;
+      color: #93887c;
+    }
   </style>
 </head>
 <body>
-  <div class="sheet">
-    <div>
-      <div class="brand">
-        <img src="https://radharanistudio.in/images/favicon-transparent.png" alt="" width="36" height="36" onerror="this.style.display='none'" />
-        <h1>RADHA RANI STUDIO</h1>
-        <p>Wedding Photography &amp; Videography</p>
-      </div>
-      <div class="top-row">
-        <h2>Payment Receipt</h2>
-        <span class="badge">${esc(statusText)}</span>
-      </div>
-      <div class="amt-box">
-        <span>Amount received to date</span>
-        <strong>${esc(money(paid))}</strong>
-      </div>
-    </div>
-    <dl>
-      <div><dt>Receipt number</dt><dd>${esc(booking._id)}</dd></div>
-      <div><dt>Customer name</dt><dd>${esc(client.name || "Customer")}</dd></div>
-      <div><dt>Email / Mobile</dt><dd>${esc(`${client.email || "Not provided"} · ${client.phoneNumber || "Not provided"}`)}</dd></div>
-      <div><dt>Package</dt><dd>${esc(pkg.name || "Photography package")}</dd></div>
-      ${travelCharge > 0 ? `<div><dt>Base package / Travel</dt><dd>${esc(`${money(basePrice)} + ${money(travelCharge)}`)}</dd></div>` : ""}
-      <div><dt>Total booking value</dt><dd>${esc(money(total))}</dd></div>
-      <div><dt>Remaining balance</dt><dd>${esc(money(balance))}</dd></div>
-      <div><dt>Event date</dt><dd>${esc(date(booking.eventDate))}</dd></div>
-      <div><dt>Event venue</dt><dd>${esc(venue)}</dd></div>
-      <div><dt>Issued on</dt><dd>${esc(date(new Date()))}</dd></div>
-    </dl>
-    <div>
-      <div class="signoff">
-        <div class="sig-box">
-          <img src="https://radharanistudio.in/images/signature%20-%20Edited.png" alt="Authorized Signature" onerror="this.style.display='none'" />
-          <small>Authorized Signatory · Prashant, Radha Rani Studio</small>
+  <div class="receipt-paper">
+    <div class="receipt-frame-inner">
+      <div class="receipt-body-top">
+        <header class="receipt-header">
+          <div class="receipt-brand">
+            <img src="${esc(logoUrl)}" alt="Radha Rani Studio logo" onerror="this.style.display='none'" />
+            <div class="receipt-brand-copy">
+              <p class="receipt-studio-name">RADHA RANI STUDIO</p>
+              <p class="receipt-studio-tagline">Wedding Photography &amp; Cinematography</p>
+              <p class="receipt-studio-address">Vishukiya, Ratanpura, Mau, Uttar Pradesh 221706</p>
+            </div>
+          </div>
+
+          <div class="receipt-meta">
+            <h2>PAYMENT RECEIPT</h2>
+            <span class="receipt-status-pill ${statusClass}">${esc(statusText)}</span>
+            <p class="receipt-meta-code">Receipt No: <strong>${esc(shortCode)}</strong></p>
+            <p class="receipt-meta-issued">Issued: ${esc(issuedAt)}</p>
+          </div>
+        </header>
+
+        <p class="receipt-note">
+          Thank you for choosing Radha Rani Studio. Please retain this official receipt for your event records.
+        </p>
+
+        <div class="receipt-hero-card">
+          <div class="receipt-hero-primary">
+            <span class="receipt-eyebrow">TOTAL AMOUNT RECEIVED</span>
+            <strong>${esc(formatReceiptMoney(paid))}</strong>
+          </div>
+          <div class="receipt-hero-metrics">
+            <div class="receipt-hero-metric">
+              <span>TOTAL PACKAGE</span>
+              <strong>${esc(formatReceiptMoney(total))}</strong>
+            </div>
+            <div class="receipt-hero-metric">
+              <span>REMAINING BALANCE</span>
+              <strong class="${balance <= 0 ? "is-paid" : "is-due"}">${esc(formatReceiptMoney(balance))}</strong>
+            </div>
+          </div>
         </div>
+
+        <div class="receipt-cards-grid">
+          <div class="receipt-info-card">
+            <h3>CLIENT DETAILS</h3>
+            <p class="receipt-card-heading">${esc(client.name || "Customer")}</p>
+            <dl class="receipt-card-list">
+              <div>
+                <dt>Email:</dt>
+                <dd>${esc(client.email || "Not provided")}</dd>
+              </div>
+              <div>
+                <dt>Mobile:</dt>
+                <dd>${esc(client.phoneNumber || "Not provided")}</dd>
+              </div>
+              <div>
+                <dt>Ref ID:</dt>
+                <dd class="receipt-ref-id">${esc(rawReceiptId)}</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div class="receipt-info-card">
+            <h3>BOOKING DETAILS</h3>
+            <p class="receipt-card-heading">${esc(packageName)}</p>
+            <dl class="receipt-card-list">
+              <div>
+                <dt>Date:</dt>
+                <dd class="receipt-event-date">${esc(formatReceiptLongDate(booking.eventDate))}</dd>
+              </div>
+              <div>
+                <dt>Venue:</dt>
+                <dd>${esc(venue)}</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+
+        <section class="receipt-section">
+          <h3 class="receipt-section-title">PAYMENT SUMMARY</h3>
+          <table class="receipt-table receipt-ledger-table">
+            <thead>
+              <tr>
+                <th>DESCRIPTION</th>
+                <th class="is-right">AMOUNT</th>
+              </tr>
+            </thead>
+            <tbody>${ledgerHtml}</tbody>
+            <tfoot>
+              <tr class="receipt-balance-row">
+                <td>REMAINING BALANCE DUE</td>
+                <td class="is-right ${balance <= 0 ? "is-paid" : "is-due"}">${esc(formatReceiptMoney(balance))}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </section>
+
+        ${historySectionHtml}
       </div>
-      <div class="foot">+91 7458006822 · radharanistudio2026@gmail.com · 37A, Vishukiya, Ratanpura, Mau, 221706, UP</div>
+
+      <div class="receipt-body-bottom">
+        <div class="receipt-signoff-row">
+          <div class="receipt-terms-col">
+            <h4>TERMS &amp; STUDIO CONTACT</h4>
+            <p>
+              Please contact Radha Rani Studio if any detail needs correction.
+              Event schedule, coverage timings, and venue logistics should be
+              confirmed directly with the studio.
+            </p>
+            <p class="receipt-contact-line">
+              +91 7458006822 &nbsp;|&nbsp; radharanistudio2026@gmail.com
+            </p>
+            <p class="receipt-site-line">https://radharanistudio.in</p>
+          </div>
+
+          <div class="receipt-signature-block">
+            <img src="${esc(signatureUrl)}" alt="Authorized Signature" class="receipt-signature-img" onerror="this.style.display='none'" />
+            <div class="receipt-signature-rule"></div>
+            <strong>Prashant</strong>
+            <span class="receipt-signature-caption">Authorized Signatory, Radha Rani Studio</span>
+          </div>
+        </div>
+
+        <footer class="receipt-page-footer">
+          <span>Page 1 of 1</span>
+          <span>Radha Rani Studio &nbsp;|&nbsp; Official Payment Receipt</span>
+        </footer>
+      </div>
     </div>
   </div>
   <script>
     window.onload = function () {
-      setTimeout(function () { window.print(); }, 250);
+      setTimeout(function () { window.print(); }, 300);
     };
   </script>
 </body>

@@ -712,7 +712,7 @@ function buildPdf(booking) {
       COLORS.goldDark,
     );
     addText(
-      'Vishukiya, Ratanpura, Mau, Uttar Pradesh 221706',
+      '37A, Vishukiya, Ratanpura, Mau, Uttar Pradesh 221706',
       textX,
       y + 35,
       7.8,

@@ -903,6 +903,9 @@ loginForm?.addEventListener("submit", async (e) => {
     }
     localStorage.setItem("userEmail", data.data?.user?.email || email);
     renderAccountNavigation();
+    if (data.data?.user?.phoneNumber) {
+      localStorage.setItem("userPhone", data.data.user.phoneNumber);
+    }
 
     loginForm.reset();
     closeModal();
@@ -1084,6 +1087,10 @@ registerForm.addEventListener("submit", async (e) => {
     localStorage.setItem("userRole", data.data.user.role);
     localStorage.setItem("userName", data.data.user.name || name);
     localStorage.setItem("userEmail", data.data.user.email || email);
+    localStorage.setItem(
+      "userPhone",
+      data.data.user.phoneNumber || phoneNumber,
+    );
     renderAccountNavigation();
 
     registerForm.reset();
@@ -1157,6 +1164,7 @@ document.querySelectorAll('[data-account-action="logout"]').forEach((item) => {
     localStorage.removeItem("userRole");
     localStorage.removeItem("userName");
     localStorage.removeItem("userEmail");
+    localStorage.removeItem("userPhone");
     closeAccountMenu();
     renderAccountNavigation();
     mobileNav?.classList.remove("openDrawer");
@@ -1188,7 +1196,6 @@ let calendarSelectedDate = null;
 let resolveEventDate = null;
 
 let prefilledEventDate = null;
-
 
 const calendarMonthNames = [
   "January",
@@ -1856,7 +1863,7 @@ function formatReceiptDate(isoDate) {
   return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString(
     "en-IN",
     {
-      day: "numeric",
+      day: "2-digit",
       month: "long",
       year: "numeric",
     },
@@ -1908,6 +1915,54 @@ function downloadReceiptBlob(blob) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+function formatReceiptInr(amount) {
+  const num = Number(amount);
+  return `₹${new Intl.NumberFormat("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number.isFinite(num) ? num : 0)}`;
+}
+
+function formatShortReceiptCode(rawId) {
+  const clean = String(rawId || "")
+    .replace(/[^a-zA-Z0-9]/g, "")
+    .toUpperCase();
+  return clean ? `RRS-${clean.slice(-8)}` : "RRS-RECEIPT";
+}
+
+function buildCleanReceiptVenue(location, fallbackVenue) {
+  const raw = formatEventLocation(location);
+  const seen = new Set();
+  const deduped = [];
+
+  String(raw || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .forEach((part) => {
+      const key = part.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        deduped.push(part);
+      }
+    });
+
+  return (
+    deduped.join(", ") || fallbackVenue || "To be confirmed with the studio"
+  );
+}
+
+function formatReceiptShortDate(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
 function showBookingReceipt({
   booking,
   packageName,
@@ -1921,35 +1976,31 @@ function showBookingReceipt({
   currentReceiptPdfPromise = currentReceiptBookingId
     ? fetchReceiptPdfBlob(currentReceiptBookingId)
     : null;
-  if (currentReceiptPdfPromise)
+  if (currentReceiptPdfPromise) {
     currentReceiptPdfPromise.catch(() => {
       currentReceiptPdfPromise = null;
     });
-  const userName =
-    localStorage.getItem("userName") || booking?.user?.name || "Customer";
-  const userEmail =
-    localStorage.getItem("userEmail") || booking?.user?.email || "Not provided";
-  const receiptId =
-    booking?._id || booking?.id || paymentId || `RRS-${Date.now()}`;
-  const amount = Number.isFinite(Number(amountPaise))
-    ? formatInr(Number(amountPaise) / 100)
-    : "Amount unavailable";
-  const issuedAt = new Date().toLocaleString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  }
 
-  setReceiptValue("receipt-amount", amount);
-  setReceiptValue("receipt-number", String(receiptId));
-  setReceiptValue("receipt-customer", userName);
-  setReceiptValue("receipt-email", userEmail);
-  setReceiptValue(
-    "receipt-package",
-    packageName || booking?.package?.name || "Photography package",
+  const client =
+    booking?.user && typeof booking.user === "object"
+      ? booking.user
+      : booking?.clientDetails || {};
+  const userName =
+    client.name || localStorage.getItem("userName") || "Customer";
+  const userEmail =
+    client.email || localStorage.getItem("userEmail") || "Not provided";
+  const userPhone =
+    client.phoneNumber || localStorage.getItem("userPhone") || "Not provided";
+  const receiptId = String(
+    booking?._id || booking?.id || paymentId || `RRS-${Date.now()}`,
   );
+  const shortCode = formatShortReceiptCode(receiptId);
+  const resolvedPackageName =
+    packageName ||
+    booking?.package?.name ||
+    booking?.packageName ||
+    "Photography Package";
 
   const packageTotal = Number(booking?.price || 0);
   const travelCharge = Number(booking?.travelCharge || 0);
@@ -1963,79 +2014,186 @@ function showBookingReceipt({
       ? Number(booking.basePackagePrice)
       : Math.max(packageTotal - travelCharge, 0);
 
-  const baseRow = document.getElementById("receipt-base-price-row");
-  const travelRow = document.getElementById("receipt-travel-row");
-  const showBreakdown = travelCharge > 0 || hasTravelDistance;
-  baseRow?.classList.toggle("hidden", !showBreakdown);
-  travelRow?.classList.toggle("hidden", !showBreakdown);
-  if (showBreakdown) {
-    setReceiptValue("receipt-base-price", formatInr(basePackagePrice));
-    setReceiptValue(
-      "receipt-travel-charge",
-      travelCharge > 0
-        ? `${formatInr(travelCharge)}${hasTravelDistance ? ` (${booking.travelDistanceKm} km one-way)` : ""}`
-        : `₹0 (Free within 25 km${hasTravelDistance ? ` · ${booking.travelDistanceKm} km` : ""})`,
-    );
+  const paidAmount =
+    booking?.amountPaid !== undefined && booking?.amountPaid !== null
+      ? Number(booking.amountPaid)
+      : Number.isFinite(Number(amountPaise))
+        ? Number(amountPaise) / 100
+        : Number(booking?.advanceAmount || 0);
+
+  const balanceDue =
+    booking?.balanceDue !== undefined && booking?.balanceDue !== null
+      ? Number(booking.balanceDue)
+      : Math.max(packageTotal - paidAmount, 0);
+
+  const paymentStatus =
+    balanceDue <= 0
+      ? "FULLY PAID"
+      : paidAmount > 0
+        ? "PARTIALLY PAID"
+        : "PAYMENT PENDING";
+  const statusClass =
+    balanceDue <= 0 ? "is-paid" : paidAmount > 0 ? "is-partial" : "is-pending";
+
+  const issuedAt = new Date().toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  const venueDetails = buildCleanReceiptVenue(
+    booking?.eventLocation,
+    booking?.venue,
+  );
+
+  // Header & Hero Summary
+  setReceiptValue("receipt-short-code", shortCode);
+  setReceiptValue("receipt-issued-at", issuedAt);
+  setReceiptValue("receipt-amount", formatReceiptInr(paidAmount));
+  setReceiptValue("receipt-package-total", formatReceiptInr(packageTotal));
+
+  const statusBadge = document.getElementById("booking-receipt-status");
+  if (statusBadge) {
+    statusBadge.textContent = paymentStatus;
+    statusBadge.className = `receipt-status-pill ${statusClass}`;
   }
 
-  const paidAmount = Number.isFinite(Number(amountPaise))
-    ? Number(amountPaise) / 100
-    : Number(booking?.amountPaid || booking?.advanceAmount || 0);
-  const balanceDue = Number(
-    booking?.balanceDue ?? Math.max(packageTotal - paidAmount, 0),
-  );
-  setReceiptValue(
-    "receipt-package-total",
-    packageTotal ? formatInr(packageTotal) : "—",
-  );
-  setReceiptValue("receipt-balance-due", formatInr(balanceDue));
-  const paymentChoice =
-    booking?.initialPaymentChoice || (balanceDue <= 0 ? "full" : "advance");
-  const receiptPaymentLabel =
-    paymentChoice === "full"
-      ? "Full booking payment received"
-      : "20% booking advance received";
-  const receiptPaymentStatus =
-    balanceDue <= 0 ? "FULLY PAID" : "20% ADVANCE PAID";
-  setReceiptValue("receipt-amount-label", receiptPaymentLabel);
-  setReceiptValue("receipt-payment-status", receiptPaymentStatus);
+  const balanceHeroEl = document.getElementById("receipt-balance-due");
+  if (balanceHeroEl) {
+    balanceHeroEl.textContent = formatReceiptInr(balanceDue);
+    balanceHeroEl.className = balanceDue <= 0 ? "is-paid" : "is-due";
+  }
+
+  // Client & Booking Cards
+  setReceiptValue("receipt-customer", userName);
+  setReceiptValue("receipt-email", userEmail);
+  setReceiptValue("receipt-phone", userPhone);
+  setReceiptValue("receipt-number", receiptId);
+  setReceiptValue("receipt-package", resolvedPackageName);
   setReceiptValue(
     "receipt-event-date",
     formatReceiptDate(booking?.eventDate || eventDate),
   );
-  const venueDetails =
-    formatEventLocation(booking?.eventLocation) ||
-    booking?.venue ||
-    "To be confirmed with the studio";
   setReceiptValue("receipt-venue", venueDetails);
-  setReceiptValue(
-    "receipt-payment-id",
-    paymentId || booking?.razorpayPaymentId || "—",
-  );
-  setReceiptValue("receipt-issued-at", issuedAt);
+
+  // Payment Summary Ledger Rows
+  const ledgerRows = [];
+  if (travelCharge > 0) {
+    ledgerRows.push({
+      label: `Base Package - ${resolvedPackageName}`,
+      amount: formatReceiptInr(basePackagePrice),
+    });
+    ledgerRows.push({
+      label: hasTravelDistance
+        ? `Travel Cost (${booking.travelDistanceKm} km one-way)`
+        : "Travel Cost",
+      amount: formatReceiptInr(travelCharge),
+    });
+    ledgerRows.push({
+      label: "Total Booking Price",
+      amount: formatReceiptInr(packageTotal),
+      strong: true,
+    });
+  } else if (hasTravelDistance) {
+    ledgerRows.push({
+      label: `Base Package - ${resolvedPackageName}`,
+      amount: formatReceiptInr(basePackagePrice),
+    });
+    ledgerRows.push({
+      label: `Travel Cost (Free within 25 km; ${booking.travelDistanceKm} km one-way)`,
+      amount: formatReceiptInr(0),
+    });
+    ledgerRows.push({
+      label: "Total Booking Price",
+      amount: formatReceiptInr(packageTotal),
+      strong: true,
+    });
+  } else {
+    ledgerRows.push({
+      label: `Photography Package - ${resolvedPackageName}`,
+      amount: formatReceiptInr(packageTotal),
+    });
+  }
+
+  ledgerRows.push({
+    label: "Total Amount Received",
+    amount: formatReceiptInr(paidAmount),
+    strong: true,
+    paid: true,
+  });
+
+  const ledgerBody = document.getElementById("receipt-ledger-body");
+  if (ledgerBody) {
+    ledgerBody.innerHTML = ledgerRows
+      .map(
+        (row) => `
+          <tr>
+            <td class="${row.strong ? "is-strong" : ""}">${escapeFeedbackHtml(row.label)}</td>
+            <td class="is-right ${row.paid ? "is-paid-value" : "is-strong"}">${escapeFeedbackHtml(row.amount)}</td>
+          </tr>
+        `,
+      )
+      .join("");
+  }
+
+  const ledgerBalanceEl = document.getElementById("receipt-ledger-balance");
+  if (ledgerBalanceEl) {
+    ledgerBalanceEl.textContent = formatReceiptInr(balanceDue);
+    ledgerBalanceEl.className = `is-right ${balanceDue <= 0 ? "is-paid" : "is-due"}`;
+  }
+
+  // Payment History 4-Column Table
+  const historyEntries =
+    Array.isArray(booking?.paymentEntries) && booking.paymentEntries.length > 0
+      ? booking.paymentEntries
+      : paidAmount > 0
+        ? [
+            {
+              paidAt: new Date(),
+              method: "razorpay",
+              referenceId: paymentId || booking?.razorpayPaymentId || "—",
+              amount: paidAmount,
+            },
+          ]
+        : [];
+
+  const historySection = document.getElementById("receipt-history-section");
+  const historyBody = document.getElementById("receipt-history-body");
+  if (historySection && historyBody) {
+    historySection.classList.toggle("hidden", historyEntries.length === 0);
+    historyBody.innerHTML = historyEntries
+      .map((entry, idx) => {
+        const method = String(entry.method || "payment")
+          .replace(/_/g, " ")
+          .toUpperCase();
+        return `
+          <tr>
+            <td class="col-num">${idx + 1}</td>
+            <td>${escapeFeedbackHtml(formatReceiptShortDate(entry.paidAt))}</td>
+            <td class="col-method">${escapeFeedbackHtml(method)}</td>
+            <td class="col-ref">${escapeFeedbackHtml(entry.referenceId || "—")}</td>
+            <td class="is-right col-amount">${escapeFeedbackHtml(formatReceiptInr(entry.amount))}</td>
+          </tr>
+        `;
+      })
+      .join("");
+  }
 
   currentReceiptText = [
     "RADHA RANI STUDIO - PAYMENT RECEIPT",
-    `Thank you, ${userName}, for choosing Radha Rani Studio. Your PDF receipt is ready.`,
-    `Receipt number: ${receiptId}`,
-    `Customer: ${userName}`,
-    `Email: ${userEmail}`,
-    `Package: ${packageName || booking?.package?.name || "Photography package"}`,
-    ...(showBreakdown
-      ? [
-          `Base package price: ${formatInr(basePackagePrice)}`,
-          `Travel cost: ${formatInr(travelCharge)}`,
-        ]
-      : []),
-    `Total booking price: ${packageTotal ? formatInr(packageTotal) : "Amount unavailable"}`,
+    `Receipt No: ${shortCode} (Ref: ${receiptId})`,
+    `Customer: ${userName} (${userEmail} | ${userPhone})`,
+    `Package: ${resolvedPackageName}`,
     `Event date: ${formatReceiptDate(booking?.eventDate || eventDate)}`,
     `Event venue: ${venueDetails}`,
-    `${receiptPaymentLabel}: ${amount}`,
-    `Remaining balance: ${formatInr(balanceDue)}`,
-    `Payment ID: ${paymentId || booking?.razorpayPaymentId || "—"}`,
-    `Payment status: ${receiptPaymentStatus}`,
+    `Total booking price: ${formatReceiptInr(packageTotal)}`,
+    `Amount received: ${formatReceiptInr(paidAmount)}`,
+    `Remaining balance: ${formatReceiptInr(balanceDue)}`,
+    `Payment status: ${paymentStatus}`,
     `Receipt issued: ${issuedAt}`,
-    "Contact: +91 7458006822 | radharanistudio2026@gmail.com",
+    "Contact: +91 7458006822 | radharanistudio2026@gmail.com | https://radharanistudio.in",
   ].join("\n");
 
   const emailFeedback = document.getElementById("receipt-email-feedback");
@@ -2066,7 +2224,6 @@ function showBookingReceipt({
     document.getElementById("booking-receipt-print")?.focus();
   }
 }
-
 function closeBookingReceipt() {
   receiptOverlay?.classList.add("hidden");
   receiptOverlay?.setAttribute("aria-hidden", "true");
@@ -2252,6 +2409,7 @@ bookingBtns.forEach((btn) => {
           localStorage.removeItem("userRole");
           localStorage.removeItem("userName");
           localStorage.removeItem("userEmail");
+          localStorage.removeItem("userPhone");
           renderAccountNavigation();
           setAuthFeedback(
             loginFeedback,
