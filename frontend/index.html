@@ -303,13 +303,16 @@
     <!-- ////////////////////////////////////////////////// -->
 
     <div class="modal hidden">
-      <button type="button" class="close-modal">&times;</button>
+      <button type="button" class="close-modal" aria-label="Close login window">
+        &times;
+      </button>
 
       <div class="modal-form">
         <!-- LOGIN FORM -->
         <form id="login-form">
+          <p class="auth-eyebrow">RADHA RANI STUDIO</p>
           <h2>Login</h2>
-          <p>Welcome back to Radha Rani Studio</p>
+          <p class="auth-subtitle">Welcome back to Radha Rani Studio</p>
           <p
             class="auth-feedback"
             id="login-feedback"
@@ -318,16 +321,23 @@
           ></p>
 
           <label for="email">Email Address</label>
-          <input type="email" name="email" id="email" required />
+          <input
+            type="email"
+            name="email"
+            id="email"
+            autocomplete="email"
+            placeholder="you@example.com"
+            required
+          />
 
           <label for="password">Password</label>
-          <!-- <input type="password" name="password" id="password" required /> -->
           <div class="password-input-wrapper">
             <input
               type="password"
               name="password"
               id="password"
               autocomplete="current-password"
+              placeholder="Enter your password"
               required
             />
             <button
@@ -341,26 +351,29 @@
             </button>
           </div>
 
-          <div>
-            <input type="checkbox" id="remeber-me" />
-            <label for="remeber-me">Remember Me</label>
+          <div class="auth-options-row">
+            <label class="remember-me-label" for="remember-me">
+              <input type="checkbox" id="remember-me" />
+              <span>Remember me</span>
+            </label>
+            <a href="#" class="forgot-password">Forgot password?</a>
           </div>
-
-          <a href="#" class="forgot-password">Forgot your password?</a>
 
           <button type="submit" class="brown-button sign-in-btn">
             SIGN IN
           </button>
 
-          <p>Don't have an account?</p>
-          <a href="#" id="show-register">Register here</a>
+          <p class="auth-switch-row">
+            Don't have an account?
+            <a href="#" id="show-register">Register here</a>
+          </p>
         </form>
 
-      
         <!-- REGISTRATION FORM -->
         <form id="register-form" class="hidden">
+          <p class="auth-eyebrow">RADHA RANI STUDIO</p>
           <h2>Create Account</h2>
-          <p>Join Radha Rani Studio</p>
+          <p class="auth-subtitle">Join Radha Rani Studio</p>
           <p
             class="auth-feedback"
             id="register-feedback"
@@ -374,6 +387,7 @@
             name="name"
             id="register-name"
             autocomplete="name"
+            placeholder="Your full name"
             required
           />
 
@@ -384,6 +398,7 @@
               name="email"
               id="register-email"
               autocomplete="email"
+              placeholder="you@example.com"
               required
             />
             <button
@@ -432,7 +447,8 @@
             </button>
           </div>
           <small id="register-phone-hint"
-            >Enter a 10-digit Indian WhatsApp number. You may include +91.</small
+            >Enter a 10-digit Indian WhatsApp number. You may include
+            +91.</small
           >
           <div class="otp-verify-row hidden" id="register-whatsapp-otp-row">
             <input
@@ -455,6 +471,7 @@
               id="register-password"
               autocomplete="new-password"
               minlength="8"
+              placeholder="Minimum 8 characters"
               required
             />
             <button
@@ -468,7 +485,6 @@
             </button>
           </div>
 
-          <!-- Confirm Password -->
           <label for="register-password-confirm">Confirm Password</label>
           <div class="password-input-wrapper">
             <input
@@ -477,6 +493,7 @@
               id="register-password-confirm"
               autocomplete="new-password"
               minlength="8"
+              placeholder="Re-enter your password"
               required
             />
             <button
@@ -500,8 +517,10 @@
             VERIFY &amp; CREATE ACCOUNT
           </button>
 
-          <p>Already have an account?</p>
-          <a href="#" id="show-login">Login here</a>
+          <p class="auth-switch-row">
+            Already have an account?
+            <a href="#" id="show-login">Login here</a>
+          </p>
         </form>
       </div>
     </div>
@@ -1486,54 +1505,58 @@
       </div>
 
       <div class="dots"></div>
-      
     </section>
     <div class="feedback-submit-box">
-        <h3>Share Your Experience</h3>
-        <p>Worked with Radha Rani Studio? Leave your review below.</p>
-        <form id="client-feedback-form" class="client-feedback-form">
-          <div class="feedback-form-row">
-            <input
-              type="text"
-              id="feedback-client-name"
-              name="clientName"
-              maxlength="100"
-              placeholder="Your Name (e.g. Rahul & Priya)"
-              required
-            />
-            <input
-              type="text"
-              id="feedback-location"
-              name="locationLabel"
-              maxlength="100"
-              placeholder="City / Village (e.g. Mau)"
-              required
-            />
-            <select id="feedback-rating" name="rating" aria-label="Rating" required>
-              <option value="5" selected>★★★★★ (5/5)</option>
-              <option value="4">★★★★☆ (4/5)</option>
-              <option value="3">★★★☆☆ (3/5)</option>
-              <option value="2">★★☆☆☆ (2/5)</option>
-              <option value="1">★☆☆☆☆ (1/5)</option>
-            </select>
-          </div>
-          <textarea
-            id="feedback-quote"
-            name="quote"
-            rows="3"
-            maxlength="600"
-            placeholder="Write your feedback about our photography or videography..."
+      <h3>Share Your Experience</h3>
+      <p>Worked with Radha Rani Studio? Leave your review below.</p>
+      <form id="client-feedback-form" class="client-feedback-form">
+        <div class="feedback-form-row">
+          <input
+            type="text"
+            id="feedback-client-name"
+            name="clientName"
+            maxlength="100"
+            placeholder="Your Name (e.g. Rahul & Priya)"
             required
-          ></textarea>
-          <button type="submit" class="brown-button">Submit Feedback</button>
-          <p
-            id="feedback-submit-status"
-            class="contact-form-feedback"
-            role="status"
-            aria-live="polite"
-          ></p>
-        </form>
-      </div>
+          />
+          <input
+            type="text"
+            id="feedback-location"
+            name="locationLabel"
+            maxlength="100"
+            placeholder="City / Village (e.g. Mau)"
+            required
+          />
+          <select
+            id="feedback-rating"
+            name="rating"
+            aria-label="Rating"
+            required
+          >
+            <option value="5" selected>★★★★★ (5/5)</option>
+            <option value="4">★★★★☆ (4/5)</option>
+            <option value="3">★★★☆☆ (3/5)</option>
+            <option value="2">★★☆☆☆ (2/5)</option>
+            <option value="1">★☆☆☆☆ (1/5)</option>
+          </select>
+        </div>
+        <textarea
+          id="feedback-quote"
+          name="quote"
+          rows="3"
+          maxlength="600"
+          placeholder="Write your feedback about our photography or videography..."
+          required
+        ></textarea>
+        <button type="submit" class="brown-button">Submit Feedback</button>
+        <p
+          id="feedback-submit-status"
+          class="contact-form-feedback"
+          role="status"
+          aria-live="polite"
+        ></p>
+      </form>
+    </div>
 
     <div class="contact-section section" id="contact">
       <div class="contact-form">

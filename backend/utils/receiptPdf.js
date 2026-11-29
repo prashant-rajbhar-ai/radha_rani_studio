@@ -4,9 +4,33 @@ const zlib = require('zlib');
 
 const PAGE_WIDTH = 595;
 const PAGE_HEIGHT = 842;
-const LEFT = 44;
-const RIGHT = 551;
+const LEFT = 42;
+const RIGHT = 553;
 const CONTENT_WIDTH = RIGHT - LEFT;
+
+// Radha Rani Studio editorial palette (normalized RGB 0..1)
+const COLORS = {
+  espresso: [0.192, 0.141, 0.094], // #312418
+  gold: [0.882, 0.663, 0.196], // #e1a932
+  goldDark: [0.659, 0.459, 0.082], // #a87515
+  ink: [0.16, 0.13, 0.1],
+  muted: [0.455, 0.412, 0.365], // #74695d
+  subtle: [0.58, 0.54, 0.49],
+  cream: [0.992, 0.98, 0.957], // #fdfaf4
+  creamDeep: [0.969, 0.945, 0.898], // #f7f1e5
+  border: [0.902, 0.863, 0.8], // #e6dccc
+  divider: [0.925, 0.902, 0.867],
+  white: [1, 1, 1],
+  paidText: [0.141, 0.376, 0.235], // #24603c
+  paidBg: [0.918, 0.961, 0.929], // #eaf5ed
+  paidBorder: [0.776, 0.894, 0.808],
+  partialText: [0.62, 0.41, 0.06],
+  partialBg: [0.996, 0.969, 0.902],
+  partialBorder: [0.933, 0.847, 0.651],
+  pendingText: [0.553, 0.157, 0.133],
+  pendingBg: [1, 0.945, 0.937],
+  pendingBorder: [0.937, 0.769, 0.749],
+};
 
 const imageCache = new Map();
 
@@ -16,7 +40,7 @@ function ascii(value) {
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
     .replace(/[\u2013\u2014]/g, '-')
-    .replace(/\u2022/g, '-')
+    .replace(/\u2022/g, '|')
     .replace(/\u00A0/g, ' ')
     .replace(/[^\x20-\x7E]/g, '?');
 }
@@ -26,6 +50,26 @@ function escapePdf(value) {
     .replace(/\\/g, '\\\\')
     .replace(/\(/g, '\\(')
     .replace(/\)/g, '\\)');
+}
+
+function measureTextWidth(value, size = 9, font = 'F1') {
+  const text = ascii(value);
+  let factor = 1;
+  if (font === 'F2') factor = 1.05;
+  else if (font === 'F3') factor = 0.98;
+  else if (font === 'F4') factor = 0.92;
+
+  let units = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if ('ilI1.,:;|!`\'" '.includes(ch)) units += 0.28;
+    else if ('fjrt()-/\\[]'.includes(ch)) units += 0.34;
+    else if ('MWmw@%'.includes(ch)) units += 0.84;
+    else if (ch >= 'A' && ch <= 'Z') units += 0.68;
+    else if (ch >= '0' && ch <= '9') units += 0.56;
+    else units += 0.52;
+  }
+  return units * size * factor;
 }
 
 function formatMoney(value) {
@@ -48,6 +92,18 @@ function formatDate(value) {
   }).format(date);
 }
 
+function formatShortDate(value) {
+  if (!value) return '-';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '-';
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(date);
+}
+
 function formatDateTime(value) {
   const date = value ? new Date(value) : new Date();
   return new Intl.DateTimeFormat('en-IN', {
@@ -60,29 +116,85 @@ function formatDateTime(value) {
   }).format(Number.isNaN(date.getTime()) ? new Date() : date);
 }
 
-function wrapText(value, maxChars) {
+function formatShortReceiptCode(rawId) {
+  const clean = String(rawId || '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase();
+  if (!clean) return 'RRS-RECEIPT';
+  return `RRS-${clean.slice(-8)}`;
+}
+
+function buildCleanVenue(location, fallbackVenue) {
+  const rawParts = [
+    location.venueName,
+    location.addressLine,
+    location.locality,
+    location.district,
+    location.state,
+    location.pinCode ? `PIN ${location.pinCode}` : '',
+    location.landmark ? `Landmark: ${location.landmark}` : '',
+    location.country || (location.venueName ? 'India' : ''),
+  ].filter(Boolean);
+
+  const seen = new Set();
+  const deduped = [];
+
+  rawParts
+    .join(', ')
+    .split(',')
+    .map(part => part.trim())
+    .filter(Boolean)
+    .forEach(part => {
+      const key = part.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        deduped.push(part);
+      }
+    });
+
+  return (
+    deduped.join(', ') || fallbackVenue || 'To be confirmed with the studio'
+  );
+}
+
+function wrapTextByWidth(value, maxWidth, size = 9, font = 'F1') {
   const text = ascii(value).trim();
   if (!text) return ['-'];
   const words = text.split(/\s+/);
   const lines = [];
   let line = '';
+
   words.forEach(word => {
-    if (word.length > maxChars) {
-      if (line) lines.push(line);
-      line = '';
-      for (let index = 0; index < word.length; index += maxChars) {
-        const chunk = word.slice(index, index + maxChars);
-        if (chunk.length === maxChars) lines.push(chunk);
-        else line = chunk;
-      }
+    const candidate = line ? `${line} ${word}` : word;
+    if (measureTextWidth(candidate, size, font) <= maxWidth) {
+      line = candidate;
       return;
     }
-    const candidate = line ? `${line} ${word}` : word;
-    if (candidate.length > maxChars) {
+
+    if (line) {
       lines.push(line);
+      line = '';
+    }
+
+    if (measureTextWidth(word, size, font) <= maxWidth) {
       line = word;
-    } else line = candidate;
+      return;
+    }
+
+    // Break very long tokens (e.g. long IDs or URLs) cleanly
+    let chunk = '';
+    for (let i = 0; i < word.length; i += 1) {
+      const nextChunk = chunk + word[i];
+      if (measureTextWidth(nextChunk, size, font) > maxWidth && chunk) {
+        lines.push(chunk);
+        chunk = word[i];
+      } else {
+        chunk = nextChunk;
+      }
+    }
+    line = chunk;
   });
+
   if (line) lines.push(line);
   return lines.length ? lines : ['-'];
 }
@@ -255,139 +367,13 @@ function loadPngXObject(cacheKey, fileNames) {
 function buildPdf(booking) {
   const pages = [];
   let commands = [];
-  let y = 38;
+  let y = 26;
 
   const logoXObject = loadPngXObject('logo', [
     'favicon-transparent.png',
     'whatsapp-preview.png',
   ]);
   const sigXObject = loadPngXObject('signature', ['signature - Edited.png']);
-
-  const startPage = () => {
-    commands = [];
-    pages.push(commands);
-    y = 38;
-
-    const hasLogo = Boolean(logoXObject);
-    const logoSize = 38;
-    const textX = hasLogo ? LEFT + logoSize + 12 : LEFT;
-
-    if (hasLogo) {
-      const logoBottom = PAGE_HEIGHT - y - logoSize;
-      commands.push(
-        `q ${logoSize} 0 0 ${logoSize} ${LEFT} ${logoBottom.toFixed(2)} cm /ImLogo Do Q`,
-      );
-    }
-
-    addText('RADHA RANI STUDIO', textX, y, 18, true, [0.17, 0.13, 0.1]);
-    addText(
-      'Wedding Photography & Videography',
-      textX,
-      y + 22,
-      9,
-      false,
-      [0.43, 0.38, 0.33],
-    );
-    y += 46;
-    addLine(LEFT, y, RIGHT, y, [0.74, 0.49, 0.16], 1.2);
-    y += 18;
-  };
-
-  function ensureSpace(height) {
-    if (y + height > PAGE_HEIGHT - 44) startPage();
-  }
-
-  function addText(
-    value,
-    x,
-    top,
-    size = 9,
-    bold = false,
-    color = [0.16, 0.14, 0.12],
-  ) {
-    const baseline = PAGE_HEIGHT - top - size;
-    commands.push(
-      `BT /${bold ? 'F2' : 'F1'} ${size} Tf ${color[0]} ${color[1]} ${color[2]} rg 1 0 0 1 ${x.toFixed(2)} ${baseline.toFixed(2)} Tm (${escapePdf(value)}) Tj ET`,
-    );
-  }
-
-  function addLine(
-    x1,
-    top1,
-    x2,
-    top2,
-    color = [0.88, 0.85, 0.81],
-    width = 0.6,
-  ) {
-    const y1 = PAGE_HEIGHT - top1;
-    const y2 = PAGE_HEIGHT - top2;
-    commands.push(
-      `q ${color[0]} ${color[1]} ${color[2]} RG ${width} w ${x1} ${y1} m ${x2} ${y2} l S Q`,
-    );
-  }
-
-  function addRect(x, top, width, height, color) {
-    const bottom = PAGE_HEIGHT - top - height;
-    commands.push(
-      `q ${color[0]} ${color[1]} ${color[2]} rg ${x} ${bottom} ${width} ${height} re f Q`,
-    );
-  }
-
-  function drawImageFit(alias, imgObj, rightX, top, maxWidth, maxHeight) {
-    if (!imgObj) return 0;
-    const aspect = imgObj.width / imgObj.height;
-    let drawW = maxWidth;
-    let drawH = drawW / aspect;
-    if (drawH > maxHeight) {
-      drawH = maxHeight;
-      drawW = drawH * aspect;
-    }
-    const drawX = rightX - drawW;
-    const bottomY = PAGE_HEIGHT - top - drawH;
-    commands.push(
-      `q ${drawW.toFixed(2)} 0 0 ${drawH.toFixed(2)} ${drawX.toFixed(2)} ${bottomY.toFixed(2)} cm /${alias} Do Q`,
-    );
-    return drawH;
-  }
-
-  function addParagraph(
-    value,
-    x = LEFT,
-    maxWidth = CONTENT_WIDTH,
-    size = 9,
-    color = [0.34, 0.31, 0.28],
-    lineHeight = 13,
-  ) {
-    const maxChars = Math.max(18, Math.floor(maxWidth / (size * 0.53)));
-    const lines = wrapText(value, maxChars);
-    lines.forEach(line => {
-      ensureSpace(lineHeight);
-      addText(line, x, y, size, false, color);
-      y += lineHeight;
-    });
-  }
-
-  function addSectionTitle(title) {
-    ensureSpace(26);
-    y += 10;
-    addText(title.toUpperCase(), LEFT, y, 8.5, true, [0.66, 0.43, 0.15]);
-    y += 16;
-  }
-
-  function addDetail(label, value) {
-    const safeValue = ascii(value || '-');
-    const maxValueWidth = 315;
-    const maxChars = Math.max(20, Math.floor(maxValueWidth / 5.4));
-    const valueLines = wrapText(safeValue, maxChars);
-    const rowHeight = Math.max(24, valueLines.length * 12 + 8);
-    ensureSpace(rowHeight);
-    addText(label, LEFT, y, 9, false, [0.43, 0.39, 0.35]);
-    valueLines.forEach((line, index) =>
-      addText(line, 215, y + index * 12, 9, true),
-    );
-    y += rowHeight;
-    addLine(LEFT, y - 4, RIGHT, y - 4);
-  }
 
   const client = booking.user || booking.clientDetails || {};
   const pkg = booking.package || {};
@@ -415,168 +401,755 @@ function buildPdf(booking) {
     booking.balanceDue !== undefined && booking.balanceDue !== null
       ? Number(booking.balanceDue)
       : Math.max(total - amountPaid, 0);
-  const receiptNumber =
-    booking._id || booking.id || booking.razorpayPaymentId || 'RRS-RECEIPT';
+
+  const rawReceiptId = String(
+    booking._id || booking.id || booking.razorpayPaymentId || 'RRS-RECEIPT',
+  );
+  const shortReceiptCode = formatShortReceiptCode(rawReceiptId);
+
   const paymentStatus =
     balance <= 0
       ? 'FULLY PAID'
       : amountPaid > 0
         ? 'PARTIALLY PAID'
         : 'PAYMENT PENDING';
+  const statusPalette =
+    balance <= 0
+      ? {
+          text: COLORS.paidText,
+          bg: COLORS.paidBg,
+          border: COLORS.paidBorder,
+        }
+      : amountPaid > 0
+        ? {
+            text: COLORS.partialText,
+            bg: COLORS.partialBg,
+            border: COLORS.partialBorder,
+          }
+        : {
+            text: COLORS.pendingText,
+            bg: COLORS.pendingBg,
+            border: COLORS.pendingBorder,
+          };
+
   const issuedAt = formatDateTime(new Date());
   const location = booking.eventLocation || {};
-  const venueLines = [
-    location.venueName,
-    location.addressLine,
-    location.locality,
-    location.district,
-    location.state,
-    location.pinCode ? `PIN ${location.pinCode}` : '',
-    location.landmark ? `Landmark: ${location.landmark}` : '',
-    location.country || (location.venueName ? 'India' : ''),
-  ].filter(Boolean);
-  const venue =
-    venueLines.join(', ') || booking.venue || 'To be confirmed with the studio';
+  const venue = buildCleanVenue(location, booking.venue);
 
-  startPage();
-  addText('PAYMENT RECEIPT', LEFT, y, 15, true);
-  addText(paymentStatus, RIGHT - 95, y + 2, 9, true, [0.1, 0.48, 0.3]);
-  y += 24;
-  addParagraph(
-    'Thank you for choosing Radha Rani Studio. Keep this receipt for your booking records.',
-    LEFT,
-    CONTENT_WIDTH,
-    9,
-  );
-  y += 8;
+  function addText(value, x, top, size = 9, font = 'F1', color = COLORS.ink) {
+    const baseline = PAGE_HEIGHT - top - size * 0.85;
+    commands.push(
+      `BT /${font} ${size} Tf ${color[0]} ${color[1]} ${color[2]} rg 1 0 0 1 ${x.toFixed(2)} ${baseline.toFixed(2)} Tm (${escapePdf(value)}) Tj ET`,
+    );
+  }
 
-  addRect(LEFT, y, CONTENT_WIDTH, 50, [0.97, 0.95, 0.9]);
+  function addTextRight(
+    value,
+    rightX,
+    top,
+    size = 9,
+    font = 'F1',
+    color = COLORS.ink,
+  ) {
+    const w = measureTextWidth(value, size, font);
+    addText(value, rightX - w, top, size, font, color);
+  }
+
+  function addTextCenter(
+    value,
+    centerX,
+    top,
+    size = 9,
+    font = 'F1',
+    color = COLORS.ink,
+  ) {
+    const w = measureTextWidth(value, size, font);
+    addText(value, centerX - w / 2, top, size, font, color);
+  }
+
+  function addLine(x1, top1, x2, top2, color = COLORS.divider, width = 0.6) {
+    const y1 = PAGE_HEIGHT - top1;
+    const y2 = PAGE_HEIGHT - top2;
+    commands.push(
+      `q ${color[0]} ${color[1]} ${color[2]} RG ${width} w ${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S Q`,
+    );
+  }
+
+  function addRect(
+    x,
+    top,
+    width,
+    height,
+    fillColor,
+    strokeColor = null,
+    lineWidth = 0.7,
+  ) {
+    const bottom = PAGE_HEIGHT - top - height;
+    const parts = ['q'];
+    if (fillColor)
+      parts.push(`${fillColor[0]} ${fillColor[1]} ${fillColor[2]} rg`);
+    if (strokeColor) {
+      parts.push(
+        `${strokeColor[0]} ${strokeColor[1]} ${strokeColor[2]} RG ${lineWidth} w`,
+      );
+    }
+    parts.push(
+      `${x.toFixed(2)} ${bottom.toFixed(2)} ${width.toFixed(2)} ${height.toFixed(2)} re`,
+    );
+    parts.push(fillColor && strokeColor ? 'B' : fillColor ? 'f' : 'S');
+    parts.push('Q');
+    commands.push(parts.join(' '));
+  }
+
+  function addRoundedRect(
+    x,
+    top,
+    width,
+    height,
+    radius = 6,
+    fillColor = null,
+    strokeColor = null,
+    lineWidth = 0.75,
+  ) {
+    const r = Math.min(radius, width / 2, height / 2);
+    const k = r * 0.55228475;
+    const b = PAGE_HEIGHT - top - height;
+    const t = b + height;
+    const l = x;
+    const ri = x + width;
+
+    const pathOps = [
+      `${(l + r).toFixed(2)} ${b.toFixed(2)} m`,
+      `${(ri - r).toFixed(2)} ${b.toFixed(2)} l`,
+      `${(ri - r + k).toFixed(2)} ${b.toFixed(2)} ${ri.toFixed(2)} ${(b + r - k).toFixed(2)} ${ri.toFixed(2)} ${(b + r).toFixed(2)} c`,
+      `${ri.toFixed(2)} ${(t - r).toFixed(2)} l`,
+      `${ri.toFixed(2)} ${(t - r + k).toFixed(2)} ${(ri - r + k).toFixed(2)} ${t.toFixed(2)} ${(ri - r).toFixed(2)} ${t.toFixed(2)} c`,
+      `${(l + r).toFixed(2)} ${t.toFixed(2)} l`,
+      `${(l + r - k).toFixed(2)} ${t.toFixed(2)} ${l.toFixed(2)} ${(t - r + k).toFixed(2)} ${l.toFixed(2)} ${(t - r).toFixed(2)} c`,
+      `${l.toFixed(2)} ${(b + r).toFixed(2)} l`,
+      `${l.toFixed(2)} ${(b + r - k).toFixed(2)} ${(l + r - k).toFixed(2)} ${b.toFixed(2)} ${(l + r).toFixed(2)} ${b.toFixed(2)} c`,
+      'h',
+    ];
+
+    const parts = ['q'];
+    if (fillColor)
+      parts.push(`${fillColor[0]} ${fillColor[1]} ${fillColor[2]} rg`);
+    if (strokeColor) {
+      parts.push(
+        `${strokeColor[0]} ${strokeColor[1]} ${strokeColor[2]} RG ${lineWidth} w`,
+      );
+    }
+    parts.push(...pathOps);
+    parts.push(fillColor && strokeColor ? 'B' : fillColor ? 'f' : 'S');
+    parts.push('Q');
+    commands.push(parts.join(' '));
+  }
+
+  function drawImageFit(alias, imgObj, rightX, top, maxWidth, maxHeight) {
+    if (!imgObj) return 0;
+    const aspect = imgObj.width / imgObj.height;
+    let drawW = maxWidth;
+    let drawH = drawW / aspect;
+    if (drawH > maxHeight) {
+      drawH = maxHeight;
+      drawW = drawH * aspect;
+    }
+    const drawX = rightX - drawW;
+    const bottomY = PAGE_HEIGHT - top - drawH;
+    commands.push(
+      `q ${drawW.toFixed(2)} 0 0 ${drawH.toFixed(2)} ${drawX.toFixed(2)} ${bottomY.toFixed(2)} cm /${alias} Do Q`,
+    );
+    return drawH;
+  }
+
+  function drawStatusPill(rightX, top, label, palette) {
+    const fontSize = 7.6;
+    const textW = measureTextWidth(label, fontSize, 'F2');
+    const pillW = textW + 18;
+    const pillH = 18;
+    const pillX = rightX - pillW;
+    addRoundedRect(
+      pillX,
+      top,
+      pillW,
+      pillH,
+      9,
+      palette.bg,
+      palette.border,
+      0.7,
+    );
+    addTextCenter(
+      label,
+      pillX + pillW / 2,
+      top + 5.2,
+      fontSize,
+      'F2',
+      palette.text,
+    );
+  }
+
+  const startPage = (isContinuation = false) => {
+    commands = [];
+    pages.push(commands);
+
+    // Top studio accent bars
+    addRect(0, 0, PAGE_WIDTH, 7, COLORS.espresso);
+    addRect(0, 7, PAGE_WIDTH, 2, COLORS.gold);
+
+    y = 26;
+
+    const hasLogo = Boolean(logoXObject);
+    const logoSize = isContinuation ? 30 : 42;
+    const textX = hasLogo ? LEFT + logoSize + 12 : LEFT;
+
+    if (hasLogo) {
+      const logoBottom = PAGE_HEIGHT - y - logoSize;
+      commands.push(
+        `q ${logoSize} 0 0 ${logoSize} ${LEFT} ${logoBottom.toFixed(2)} cm /ImLogo Do Q`,
+      );
+    }
+
+    if (isContinuation) {
+      addText('RADHA RANI STUDIO', textX, y + 3, 13, 'F3', COLORS.espresso);
+      addText(
+        `Payment Receipt (${shortReceiptCode}) - Continued`,
+        textX,
+        y + 18,
+        8.2,
+        'F1',
+        COLORS.muted,
+      );
+      y += 42;
+      addLine(LEFT, y, RIGHT, y, COLORS.gold, 1);
+      y += 16;
+      return;
+    }
+
+    // Left: Brand identity
+    addText('RADHA RANI STUDIO', textX, y + 1, 18.5, 'F3', COLORS.espresso);
+    addText(
+      'Wedding Photography & Cinematography',
+      textX,
+      y + 22,
+      9.5,
+      'F4',
+      COLORS.goldDark,
+    );
+    addText(
+      'Vishukiya, Ratanpura, Mau, Uttar Pradesh 221706',
+      textX,
+      y + 35,
+      7.8,
+      'F1',
+      COLORS.muted,
+    );
+
+    // Right: Receipt title, status pill & key metadata
+    addTextRight('PAYMENT RECEIPT', RIGHT, y + 1, 12.5, 'F3', COLORS.espresso);
+    drawStatusPill(RIGHT, y + 18, paymentStatus, statusPalette);
+    addTextRight(
+      `Receipt No: ${shortReceiptCode}`,
+      RIGHT,
+      y + 41,
+      8,
+      'F2',
+      COLORS.ink,
+    );
+    addTextRight(`Issued: ${issuedAt}`, RIGHT, y + 52, 7.6, 'F1', COLORS.muted);
+
+    y += 68;
+    addLine(LEFT, y, RIGHT, y, COLORS.gold, 1.1);
+    y += 16;
+  };
+
+  function ensureSpace(height) {
+    if (y + height > PAGE_HEIGHT - 46) startPage(true);
+  }
+
+  function addSectionHeader(title) {
+    ensureSpace(26);
+    y += 6;
+    addText(title.toUpperCase(), LEFT, y, 8.2, 'F2', COLORS.goldDark);
+    addLine(LEFT, y + 12, RIGHT, y + 12, COLORS.border, 0.7);
+    y += 18;
+  }
+
+  // Begin Page 1
+  startPage(false);
+
+  // Subtle thank-you subtitle
   addText(
-    'TOTAL AMOUNT RECEIVED',
-    LEFT + 14,
-    y + 10,
-    8,
-    true,
-    [0.43, 0.39, 0.35],
+    'Thank you for choosing Radha Rani Studio. Please retain this official receipt for your event records.',
+    LEFT,
+    y,
+    8.6,
+    'F4',
+    COLORS.muted,
   );
+  y += 18;
+
+  // Hero Amount Received Summary Card
+  const heroH = 62;
+  addRoundedRect(
+    LEFT,
+    y,
+    CONTENT_WIDTH,
+    heroH,
+    7,
+    COLORS.cream,
+    COLORS.border,
+    0.8,
+  );
+  addRect(LEFT, y + 6, 3.5, heroH - 12, COLORS.gold);
+
+  addText('TOTAL AMOUNT RECEIVED', LEFT + 16, y + 11, 7.6, 'F2', COLORS.muted);
   addText(
     formatMoney(amountPaid),
-    LEFT + 14,
+    LEFT + 16,
     y + 24,
-    15,
-    true,
-    [0.17, 0.13, 0.1],
-  );
-  y += 62;
-
-  addSectionTitle('Receipt & customer');
-  addDetail('Receipt number', receiptNumber);
-  addDetail('Receipt issued', issuedAt);
-  addDetail('Customer name', client.name || 'Customer');
-  addDetail(
-    'Email / Mobile',
-    `${client.email || 'Not provided'}  |  ${client.phoneNumber || 'Not provided'}`,
+    19.5,
+    'F3',
+    COLORS.espresso,
   );
 
-  addSectionTitle('Booking details');
-  addDetail(
-    'Photography package',
-    pkg.name || booking.packageName || 'Photography package',
-  );
-  addDetail('Event date', formatDate(booking.eventDate));
-  addDetail('Event venue', venue);
+  // Right metrics inside Hero Card
+  const dividerX = RIGHT - 188;
+  addLine(dividerX, y + 12, dividerX, y + heroH - 12, COLORS.border, 0.7);
 
-  addSectionTitle('Payment summary');
-  if (travelCharge > 0) {
-    const travelLabel = hasTravelDistance
-      ? `${formatMoney(travelCharge)} (${travelDistanceKm} km one-way)`
-      : formatMoney(travelCharge);
-    addDetail('Base package price', formatMoney(basePackagePrice));
-    addDetail('Travel cost', travelLabel);
-    addDetail('Total booking amount', formatMoney(total));
-  } else if (hasTravelDistance) {
-    addDetail('Base package price', formatMoney(basePackagePrice));
-    addDetail(
-      'Travel cost',
-      `INR 0.00 (Free within 25 km; ${travelDistanceKm} km one-way)`,
+  addText('TOTAL PACKAGE', dividerX + 14, y + 12, 7.2, 'F2', COLORS.muted);
+  addTextRight(formatMoney(total), RIGHT - 14, y + 11, 9.2, 'F2', COLORS.ink);
+
+  addLine(dividerX + 14, y + 31, RIGHT - 14, y + 31, COLORS.divider, 0.5);
+
+  addText('REMAINING BALANCE', dividerX + 14, y + 38, 7.2, 'F2', COLORS.muted);
+  addTextRight(
+    formatMoney(balance),
+    RIGHT - 14,
+    y + 37,
+    9.8,
+    'F2',
+    balance <= 0 ? COLORS.paidText : COLORS.goldDark,
+  );
+
+  y += heroH + 16;
+
+  // Side-by-Side Detail Cards: Client Details & Event Details
+  const cardGap = 14;
+  const cardW = (CONTENT_WIDTH - cardGap) / 2;
+  const cardPad = 12;
+  const innerCardW = cardW - cardPad * 2;
+
+  const clientName = client.name || 'Customer';
+  const clientEmail = client.email || 'Not provided';
+  const clientPhone = client.phoneNumber || 'Not provided';
+  const packageName = pkg.name || booking.packageName || 'Photography Package';
+  const eventDateText = formatDate(booking.eventDate);
+
+  const clientNameLines = wrapTextByWidth(clientName, innerCardW, 10.2, 'F2');
+  const clientEmailLines = wrapTextByWidth(
+    clientEmail,
+    innerCardW - 38,
+    8.2,
+    'F1',
+  );
+  const clientIdLines = wrapTextByWidth(
+    rawReceiptId,
+    innerCardW - 38,
+    7.6,
+    'F1',
+  );
+
+  const pkgNameLines = wrapTextByWidth(packageName, innerCardW, 10.2, 'F2');
+  const venueLines = wrapTextByWidth(venue, innerCardW - 38, 8.2, 'F1');
+
+  const leftCardContentH =
+    26 +
+    clientNameLines.length * 13 +
+    8 +
+    clientEmailLines.length * 11 +
+    15 +
+    clientIdLines.length * 10 +
+    12;
+  const rightCardContentH =
+    26 + pkgNameLines.length * 13 + 8 + 15 + venueLines.length * 11 + 12;
+  const cardH = Math.max(leftCardContentH, rightCardContentH, 106);
+
+  ensureSpace(cardH + 14);
+
+  // Left card: Client Details
+  const leftCardX = LEFT;
+  addRoundedRect(
+    leftCardX,
+    y,
+    cardW,
+    cardH,
+    6,
+    COLORS.cream,
+    COLORS.border,
+    0.75,
+  );
+  addText(
+    'CLIENT DETAILS',
+    leftCardX + cardPad,
+    y + 10,
+    7.4,
+    'F2',
+    COLORS.goldDark,
+  );
+  addLine(
+    leftCardX + cardPad,
+    y + 21,
+    leftCardX + cardW - cardPad,
+    y + 21,
+    COLORS.divider,
+    0.5,
+  );
+
+  let ly = y + 28;
+  clientNameLines.forEach(line => {
+    addText(line, leftCardX + cardPad, ly, 10.2, 'F2', COLORS.espresso);
+    ly += 13;
+  });
+  ly += 4;
+
+  addText('Email:', leftCardX + cardPad, ly, 8.1, 'F2', COLORS.muted);
+  clientEmailLines.forEach((line, idx) => {
+    addText(
+      line,
+      leftCardX + cardPad + 36,
+      ly + idx * 11,
+      8.2,
+      'F1',
+      COLORS.ink,
     );
-    addDetail('Total booking amount', formatMoney(total));
-  } else {
-    addDetail('Total package price', formatMoney(total));
-  }
-  addDetail('Amount received', formatMoney(amountPaid));
-  addDetail('Remaining balance', formatMoney(balance));
-  addDetail('Payment status', paymentStatus);
+  });
+  ly += clientEmailLines.length * 11 + 4;
 
+  addText('Mobile:', leftCardX + cardPad, ly, 8.1, 'F2', COLORS.muted);
+  addText(clientPhone, leftCardX + cardPad + 36, ly, 8.2, 'F1', COLORS.ink);
+  ly += 15;
+
+  addText('Ref ID:', leftCardX + cardPad, ly, 7.6, 'F2', COLORS.muted);
+  clientIdLines.forEach((line, idx) => {
+    addText(
+      line,
+      leftCardX + cardPad + 36,
+      ly + idx * 10,
+      7.5,
+      'F1',
+      COLORS.subtle,
+    );
+  });
+
+  // Right card: Booking Details
+  const rightCardX = LEFT + cardW + cardGap;
+  addRoundedRect(
+    rightCardX,
+    y,
+    cardW,
+    cardH,
+    6,
+    COLORS.cream,
+    COLORS.border,
+    0.75,
+  );
+  addText(
+    'BOOKING DETAILS',
+    rightCardX + cardPad,
+    y + 10,
+    7.4,
+    'F2',
+    COLORS.goldDark,
+  );
+  addLine(
+    rightCardX + cardPad,
+    y + 21,
+    rightCardX + cardW - cardPad,
+    y + 21,
+    COLORS.divider,
+    0.5,
+  );
+
+  let ry = y + 28;
+  pkgNameLines.forEach(line => {
+    addText(line, rightCardX + cardPad, ry, 10.2, 'F2', COLORS.espresso);
+    ry += 13;
+  });
+  ry += 4;
+
+  addText('Date:', rightCardX + cardPad, ry, 8.1, 'F2', COLORS.muted);
+  addText(eventDateText, rightCardX + cardPad + 36, ry, 8.5, 'F2', COLORS.ink);
+  ry += 15;
+
+  addText('Venue:', rightCardX + cardPad, ry, 8.1, 'F2', COLORS.muted);
+  venueLines.forEach((line, idx) => {
+    addText(
+      line,
+      rightCardX + cardPad + 36,
+      ry + idx * 11,
+      8.2,
+      'F1',
+      COLORS.ink,
+    );
+  });
+
+  y += cardH + 16;
+
+  // Payment Summary Ledger Table
+  addSectionHeader('Payment Summary');
+
+  const ledgerRows = [];
+  if (travelCharge > 0) {
+    const travelNote = hasTravelDistance
+      ? `Travel Cost (${travelDistanceKm} km one-way)`
+      : 'Travel Cost';
+    ledgerRows.push({
+      label: `Base Package - ${packageName}`,
+      value: formatMoney(basePackagePrice),
+    });
+    ledgerRows.push({
+      label: travelNote,
+      value: formatMoney(travelCharge),
+    });
+    ledgerRows.push({
+      label: 'Total Booking Price',
+      value: formatMoney(total),
+      bold: true,
+    });
+  } else if (hasTravelDistance) {
+    ledgerRows.push({
+      label: `Base Package - ${packageName}`,
+      value: formatMoney(basePackagePrice),
+    });
+    ledgerRows.push({
+      label: `Travel Cost (Free within 25 km; ${travelDistanceKm} km one-way)`,
+      value: 'INR 0.00',
+    });
+    ledgerRows.push({
+      label: 'Total Booking Price',
+      value: formatMoney(total),
+      bold: true,
+    });
+  } else {
+    ledgerRows.push({
+      label: `Photography Package - ${packageName}`,
+      value: formatMoney(total),
+    });
+  }
+
+  ledgerRows.push({
+    label: 'Total Amount Received',
+    value: formatMoney(amountPaid),
+    bold: true,
+    valueColor: COLORS.paidText,
+  });
+
+  // Table header bar
+  ensureSpace(24);
+  addRect(LEFT, y, CONTENT_WIDTH, 22, COLORS.espresso);
+  addText('DESCRIPTION', LEFT + 12, y + 7, 7.8, 'F2', COLORS.white);
+  addTextRight('AMOUNT', RIGHT - 12, y + 7, 7.8, 'F2', COLORS.white);
+  y += 22;
+
+  ledgerRows.forEach((row, index) => {
+    ensureSpace(24);
+    if (index % 2 === 1) {
+      addRect(LEFT, y, CONTENT_WIDTH, 23, COLORS.cream);
+    }
+    addText(
+      row.label,
+      LEFT + 12,
+      y + 7.5,
+      8.8,
+      row.bold ? 'F2' : 'F1',
+      row.bold ? COLORS.espresso : COLORS.ink,
+    );
+    addTextRight(
+      row.value,
+      RIGHT - 12,
+      y + 7.5,
+      8.8,
+      'F2',
+      row.valueColor || COLORS.ink,
+    );
+    addLine(LEFT, y + 23, RIGHT, y + 23, COLORS.divider, 0.5);
+    y += 23;
+  });
+
+  // Highlighted Remaining Balance footer row
+  ensureSpace(28);
+  addRect(LEFT, y, CONTENT_WIDTH, 26, COLORS.creamDeep, COLORS.border, 0.7);
+  addText(
+    'REMAINING BALANCE DUE',
+    LEFT + 12,
+    y + 8.5,
+    8.6,
+    'F2',
+    COLORS.espresso,
+  );
+  addTextRight(
+    formatMoney(balance),
+    RIGHT - 12,
+    y + 8,
+    10.2,
+    'F3',
+    balance <= 0 ? COLORS.paidText : COLORS.goldDark,
+  );
+  y += 38;
+
+  // Payment History 4-Column Table
   const entries = Array.isArray(booking.paymentEntries)
     ? booking.paymentEntries
     : [];
+
   if (entries.length) {
-    addSectionTitle('Payment history');
+    addSectionHeader('Payment History');
+
+    const colNumX = LEFT + 10;
+    const colDateX = LEFT + 32;
+    const colMethodX = LEFT + 130;
+    const colRefX = LEFT + 225;
+
+    ensureSpace(22);
+    addRect(LEFT, y, CONTENT_WIDTH, 20, COLORS.creamDeep, COLORS.border, 0.6);
+    addText('#', colNumX, y + 6.5, 7.5, 'F2', COLORS.espresso);
+    addText('DATE', colDateX, y + 6.5, 7.5, 'F2', COLORS.espresso);
+    addText('METHOD', colMethodX, y + 6.5, 7.5, 'F2', COLORS.espresso);
+    addText('REFERENCE ID', colRefX, y + 6.5, 7.5, 'F2', COLORS.espresso);
+    addTextRight('AMOUNT', RIGHT - 10, y + 6.5, 7.5, 'F2', COLORS.espresso);
+    y += 20;
+
     entries.forEach((entry, index) => {
       const method = String(entry.method || 'payment')
         .replace(/_/g, ' ')
         .toUpperCase();
-      const reference = entry.referenceId ? ` | Ref: ${entry.referenceId}` : '';
-      const description = `${index + 1}. ${formatDate(entry.paidAt)} | ${method} | ${formatMoney(entry.amount)}${reference}`;
-      addParagraph(description, LEFT, CONTENT_WIDTH, 8, [0.28, 0.25, 0.22], 12);
+      const reference = entry.referenceId || '-';
+      const refLines = wrapTextByWidth(reference, 190, 8, 'F1');
+      const rowH = Math.max(21, refLines.length * 10 + 10);
+
+      ensureSpace(rowH);
+      if (index % 2 === 1) {
+        addRect(LEFT, y, CONTENT_WIDTH, rowH, COLORS.cream);
+      }
+
+      addText(String(index + 1), colNumX, y + 6.5, 8.2, 'F1', COLORS.muted);
+      addText(
+        formatShortDate(entry.paidAt),
+        colDateX,
+        y + 6.5,
+        8.2,
+        'F1',
+        COLORS.ink,
+      );
+      addText(method, colMethodX, y + 6.5, 8, 'F2', COLORS.espresso);
+      refLines.forEach((line, idx) => {
+        addText(line, colRefX, y + 6.5 + idx * 10, 8, 'F1', COLORS.muted);
+      });
+      addTextRight(
+        formatMoney(entry.amount),
+        RIGHT - 10,
+        y + 6.5,
+        8.4,
+        'F2',
+        COLORS.ink,
+      );
+      addLine(LEFT, y + rowH, RIGHT, y + rowH, COLORS.divider, 0.5);
+      y += rowH;
     });
+
+    y += 14;
   }
 
-  const sigMaxW = 260;
-  const sigMaxH = 96;
-  const bottomBlockHeight = sigMaxH + 62;
-  const targetBottomStart = PAGE_HEIGHT - 44 - bottomBlockHeight;
-  if (y < targetBottomStart) {
-    y = Math.min(targetBottomStart, y + 48);
-  }
-  ensureSpace(bottomBlockHeight);
+  // Bottom Sign-Off & Terms Block (anchored neatly near bottom when space permits)
+  const sigMaxW = 148;
+  const sigMaxH = 52;
+  const bottomBlockHeight = 104;
+  const targetBottomY = PAGE_HEIGHT - 48 - bottomBlockHeight;
 
+  if (y + bottomBlockHeight > PAGE_HEIGHT - 48) {
+    startPage(true);
+  } else if (y < targetBottomY) {
+    y = targetBottomY;
+  }
+
+  addLine(LEFT, y, RIGHT, y, COLORS.gold, 0.9);
+  const signRowTop = y + 14;
+
+  // Left Column: Studio Notes & Contact
+  addText(
+    'TERMS & STUDIO CONTACT',
+    LEFT,
+    signRowTop,
+    7.6,
+    'F2',
+    COLORS.goldDark,
+  );
+  const noteLines = wrapTextByWidth(
+    'Please contact Radha Rani Studio if any detail needs correction. Event schedule, coverage timings, and venue logistics should be confirmed directly with the studio.',
+    295,
+    7.8,
+    'F1',
+  );
+  let noteY = signRowTop + 13;
+  noteLines.forEach(line => {
+    addText(line, LEFT, noteY, 7.8, 'F1', COLORS.muted);
+    noteY += 10.5;
+  });
+  noteY += 5;
+  addText(
+    '+91 7458006822  |  radharanistudio2026@gmail.com',
+    LEFT,
+    noteY,
+    8.2,
+    'F2',
+    COLORS.espresso,
+  );
+  addText(
+    'https://radharanistudio.in',
+    LEFT,
+    noteY + 12,
+    8,
+    'F1',
+    COLORS.goldDark,
+  );
+
+  // Right Column: Authorized Signature
+  let sigCaptionY = signRowTop + 56;
   if (sigXObject) {
     const drawnH = drawImageFit(
       'ImSig',
       sigXObject,
-      RIGHT,
-      y,
+      RIGHT - 8,
+      signRowTop - 4,
       sigMaxW,
       sigMaxH,
     );
-    y += drawnH + 4;
+    sigCaptionY = Math.max(signRowTop + drawnH + 4, signRowTop + 50);
   } else {
-    addText('Prashant', RIGHT - 110, y + 20, 16, true, [0.22, 0.18, 0.14]);
-    y += 44;
+    addTextRight(
+      'Prashant',
+      RIGHT - 16,
+      signRowTop + 18,
+      16,
+      'F4',
+      COLORS.espresso,
+    );
   }
-  addText(
-    'Authorized Signatory - Prashant, Radha Rani Studio',
-    RIGHT - 250,
-    y,
-    8.5,
-    true,
-    [0.43, 0.39, 0.35],
-  );
-  y += 14;
 
-  addLine(LEFT, y, RIGHT, y, [0.74, 0.49, 0.16], 0.8);
-  y += 10;
-  addParagraph(
-    'Please contact Radha Rani Studio if any detail needs correction. Venue and event logistics should be confirmed directly with the studio.',
-    LEFT,
-    CONTENT_WIDTH,
-    8,
-    [0.43, 0.39, 0.35],
-    11,
-  );
-  addText(
-    '+91 7458006822  |  radharanistudio2026@gmail.com',
-    LEFT,
-    y + 2,
-    8.5,
-    true,
-    [0.3, 0.26, 0.22],
+  addLine(RIGHT - 185, sigCaptionY, RIGHT, sigCaptionY, COLORS.border, 0.8);
+  addTextRight('Prashant', RIGHT, sigCaptionY + 6, 8.6, 'F2', COLORS.espresso);
+  addTextRight(
+    'Authorized Signatory, Radha Rani Studio',
+    RIGHT,
+    sigCaptionY + 17,
+    7.5,
+    'F1',
+    COLORS.muted,
   );
 
+  // Build PDF Object Table
   const objects = [];
-  let nextObjId = 5;
+  let nextObjId = 7;
 
   let logoObj = null;
   if (logoXObject) {
@@ -600,6 +1173,10 @@ function buildPdf(booking) {
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
   objects[4] =
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+  objects[5] =
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold /Encoding /WinAnsiEncoding >>';
+  objects[6] =
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Times-Italic /Encoding /WinAnsiEncoding >>';
 
   const streamEnd = Buffer.from('\nendstream', 'ascii');
   [logoObj, sigObj].filter(Boolean).forEach(imgEntry => {
@@ -632,9 +1209,14 @@ function buildPdf(booking) {
   pages.forEach((pageCommands, index) => {
     const pageId = pageObjectIds[index];
     const streamId = pageId + 1;
-    const footer = `Page ${index + 1} of ${pages.length}  |  Radha Rani Studio`;
+    const leftFooter = `Page ${index + 1} of ${pages.length}`;
+    const rightFooter = 'Radha Rani Studio  |  Official Payment Receipt';
+    const rightFooterW = measureTextWidth(rightFooter, 7.5, 'F1');
+
     pageCommands.push(
-      `BT /F1 7.5 Tf 0.48 0.45 0.41 rg 1 0 0 1 ${LEFT} 22 Tm (${escapePdf(footer)}) Tj ET`,
+      `q ${COLORS.divider[0]} ${COLORS.divider[1]} ${COLORS.divider[2]} RG 0.5 w ${LEFT} 34 m ${RIGHT} 34 l S Q`,
+      `BT /F1 7.5 Tf ${COLORS.subtle[0]} ${COLORS.subtle[1]} ${COLORS.subtle[2]} rg 1 0 0 1 ${LEFT} 20 Tm (${escapePdf(leftFooter)}) Tj ET`,
+      `BT /F1 7.5 Tf ${COLORS.subtle[0]} ${COLORS.subtle[1]} ${COLORS.subtle[2]} rg 1 0 0 1 ${(RIGHT - rightFooterW).toFixed(2)} 20 Tm (${escapePdf(rightFooter)}) Tj ET`,
     );
 
     const stream = `${pageCommands.join('\n')}\n`;
@@ -648,7 +1230,7 @@ function buildPdf(booking) {
     const xobjDict = xobjs.length ? ` /XObject << ${xobjs.join(' ')} >>` : '';
 
     objects[pageId] =
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xobjDict} >> /Contents ${streamId} 0 R >>`;
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >>${xobjDict} >> /Contents ${streamId} 0 R >>`;
     objects[streamId] = `<< /Length ${length} >>\nstream\n${stream}endstream`;
   });
 

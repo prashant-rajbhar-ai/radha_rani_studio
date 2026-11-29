@@ -653,71 +653,6 @@ function renderAccountNavigation() {
   mobileAccountLinks?.classList.toggle("hidden", !token);
 }
 
-let prefilledEventDate = null;
-
-function parsePrefillDateFromUrl() {
-  const params = new URLSearchParams(window.location.search);
-  const isoCandidate = String(params.get("date") || "").trim();
-  const dmyCandidate = String(params.get("eventDate") || "").trim();
-
-  let yyyy;
-  let mm;
-  let dd;
-
-  if (/^\d{4}-\d{2}-\d{2}$/.test(isoCandidate)) {
-    [yyyy, mm, dd] = isoCandidate.split("-");
-  } else if (/^\d{2}-\d{2}-\d{4}$/.test(dmyCandidate)) {
-    [dd, mm, yyyy] = dmyCandidate.split("-");
-  } else {
-    return null;
-  }
-
-  const parsed = new Date(Number(yyyy), Number(mm) - 1, Number(dd));
-  parsed.setHours(0, 0, 0, 0);
-  if (
-    Number.isNaN(parsed.getTime()) ||
-    parsed.getFullYear() !== Number(yyyy) ||
-    parsed.getMonth() !== Number(mm) - 1 ||
-    parsed.getDate() !== Number(dd)
-  ) {
-    return null;
-  }
-
-  if (parsed < calendarToday) return null;
-  return parsed;
-}
-
-function applyWhatsAppPrefillDate() {
-  const targetDate = parsePrefillDateFromUrl();
-  if (!targetDate) return;
-
-  prefilledEventDate = targetDate;
-  calendarSelectedDate = new Date(targetDate.getTime());
-  calendarViewDate = new Date(
-    targetDate.getFullYear(),
-    targetDate.getMonth(),
-    1,
-  );
-  updateSelectedDateLabel();
-  renderEventCalendar();
-
-  const formatted = targetDate.toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-  setBookingFeedback(
-    `Event date ${formatted} from your WhatsApp check is pre-selected. Click a package's booking button to continue.`,
-    "info",
-  );
-}
-
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", applyWhatsAppPrefillDate);
-} else {
-  applyWhatsAppPrefillDate();
-}
-
 function closeAccountMenu() {
   desktopAccountMenu?.classList.add("hidden");
   desktopAccountTrigger?.setAttribute("aria-expanded", "false");
@@ -925,6 +860,65 @@ sendRegisterWhatsappOtpBtn?.addEventListener("click", async () => {
     sendRegisterWhatsappOtpBtn.disabled = false;
     sendRegisterWhatsappOtpBtn.textContent = "Send OTP";
     setAuthFeedback(registerFeedback, error.message, "error");
+  }
+});
+
+// LOGIN
+loginForm?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  setAuthFeedback(loginFeedback, "");
+
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value;
+
+  const submitButton = loginForm.querySelector('button[type="submit"]');
+  if (submitButton) {
+    submitButton.disabled = true;
+    submitButton.setAttribute("aria-busy", "true");
+  }
+
+  try {
+    const response = await fetch(`${API_BASE}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setAuthFeedback(
+        loginFeedback,
+        data.message || "Incorrect email or password. Please try again.",
+        "error",
+      );
+      return;
+    }
+
+    localStorage.setItem("token", data.token);
+    if (data.data?.user?.role) {
+      localStorage.setItem("userRole", data.data.user.role);
+    }
+    if (data.data?.user?.name) {
+      localStorage.setItem("userName", data.data.user.name);
+    }
+    localStorage.setItem("userEmail", data.data?.user?.email || email);
+    renderAccountNavigation();
+
+    loginForm.reset();
+    closeModal();
+    showAuthSuccess("Welcome back!", "You are signed in to Radha Rani Studio.");
+  } catch (error) {
+    console.error("Login error:", error);
+    setAuthFeedback(
+      loginFeedback,
+      "We couldn't connect to the server. Please check your connection and try again.",
+      "error",
+    );
+  } finally {
+    if (submitButton) {
+      submitButton.disabled = false;
+      submitButton.removeAttribute("aria-busy");
+    }
   }
 });
 
@@ -1192,6 +1186,9 @@ const eventDateDays = document.getElementById("event-date-days");
 let calendarViewDate = new Date();
 let calendarSelectedDate = null;
 let resolveEventDate = null;
+
+let prefilledEventDate = null;
+
 
 const calendarMonthNames = [
   "January",
@@ -2335,10 +2332,9 @@ bookingBtns.forEach((btn) => {
               });
             } else {
               setBookingFeedback(
-                verifiedBooking?.balanceDue <= 0
-                  ? "Payment confirmed in full — your celebration date is reserved. Your official receipt is open and ready to view, print, or share."
-                  : "20% booking advance confirmed — your celebration date is reserved. Your official receipt is open and ready to view, print, or share.",
-                "success",
+                verifyData?.message ||
+                  "We couldn't verify your payment. Please contact Radha Rani Studio before attempting another payment.",
+                "error",
               );
             }
           } catch (err) {
@@ -2413,3 +2409,62 @@ document.querySelectorAll(".toggle-password").forEach((button) => {
     );
   });
 });
+
+function parsePrefillDateFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const isoCandidate = String(params.get("date") || "").trim();
+  const dmyCandidate = String(params.get("eventDate") || "").trim();
+
+  let yyyy;
+  let mm;
+  let dd;
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(isoCandidate)) {
+    [yyyy, mm, dd] = isoCandidate.split("-");
+  } else if (/^\d{2}-\d{2}-\d{4}$/.test(dmyCandidate)) {
+    [dd, mm, yyyy] = dmyCandidate.split("-");
+  } else {
+    return null;
+  }
+
+  const parsed = new Date(Number(yyyy), Number(mm) - 1, Number(dd));
+  parsed.setHours(0, 0, 0, 0);
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getFullYear() !== Number(yyyy) ||
+    parsed.getMonth() !== Number(mm) - 1 ||
+    parsed.getDate() !== Number(dd)
+  ) {
+    return null;
+  }
+
+  if (parsed < calendarToday) return null;
+  return parsed;
+}
+
+function applyWhatsAppPrefillDate() {
+  const targetDate = parsePrefillDateFromUrl();
+  if (!targetDate) return;
+
+  prefilledEventDate = targetDate;
+  calendarSelectedDate = new Date(targetDate.getTime());
+  calendarViewDate = new Date(
+    targetDate.getFullYear(),
+    targetDate.getMonth(),
+    1,
+  );
+  updateSelectedDateLabel();
+  renderEventCalendar();
+
+  const formatted = targetDate.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  setBookingFeedback(
+    `Event date ${formatted} from your WhatsApp check is pre-selected. Click a package's Book Now button to continue.`,
+    "info",
+  );
+}
+
+applyWhatsAppPrefillDate();

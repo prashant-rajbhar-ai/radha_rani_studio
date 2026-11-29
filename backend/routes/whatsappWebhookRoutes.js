@@ -140,13 +140,13 @@ function formatDmyFromDateKey(dateKey) {
 function buildBookingUrl(dateKey) {
   const baseUrl = 'https://radharanistudio.in/';
   if (!dateKey) {
-    return `${baseUrl}#booking`;
+    return `${baseUrl}#tariffs`;
   }
   const params = new URLSearchParams({
     date: dateKey,
     eventDate: formatDmyFromDateKey(dateKey),
   });
-  return `${baseUrl}?${params.toString()}#booking`;
+  return `${baseUrl}?${params.toString()}#tariffs`;
 }
 
 async function isDateAvailable(dateKey) {
