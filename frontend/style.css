@@ -2017,7 +2017,6 @@ textarea {
   }
 
   .contact-section .contact-form {
-    margin-top: 100px;
     margin-bottom: 50px;
     width: 83%;
     padding: 15px 0 10px 0;
@@ -3574,7 +3573,6 @@ textarea {
 
 @media only screen and (max-width: 840px) {
   .feedback-submit-box {
-    width: 88%;
     margin: 80px auto 90px;
     padding: 20px 16px;
   }
