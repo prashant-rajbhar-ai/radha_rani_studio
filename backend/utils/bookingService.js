@@ -1,36 +1,36 @@
 const Booking = require('../models/bookingModel');
 const AppError = require('./appError');
 
-const ADVANCE_PERCENTAGE = 20;
+const ADVANCE_PERCENTAGE = 10;
 const ONLINE_HOLD_MINUTES = 30;
-const MAX_EVENT_DAYS = 7;
+const MAX_EVENT_DAYS = 4;
 
 // Included days and extra-day charges per package (easy to tune anytime)
 const PACKAGE_DAY_RULES = {
   small: {
     includedDays: 1,
-    extraDayRate: 2000,
-    maxDays: 3,
+    extraDayRate: 0,
+    maxDays: 1,
   },
   basic: {
     includedDays: 1,
-    extraDayRate: 5000,
-    maxDays: 5,
+    extraDayRate: 0,
+    maxDays: 1,
   },
   standard: {
-    includedDays: 3,
-    extraDayRate: 6000,
-    maxDays: 7,
+    includedDays: 4,
+    extraDayRate: 0,
+    maxDays: 4,
   },
   premium: {
     includedDays: 4,
-    extraDayRate: 7500,
-    maxDays: 7,
+    extraDayRate: 0,
+    maxDays: 4,
   },
   default: {
-    includedDays: 1,
-    extraDayRate: 5000,
-    maxDays: 7,
+    includedDays: 4,
+    extraDayRate: 0,
+    maxDays: 4,
   },
 };
 

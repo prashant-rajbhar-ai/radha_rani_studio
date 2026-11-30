@@ -64,9 +64,13 @@
 }
 
 /* GENERAL ELEMENT STYLES */
-
 html {
   scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+}
+
+.no-scroll {
+  overflow: hidden;
 }
 
 body {

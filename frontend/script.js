@@ -1618,6 +1618,17 @@ let selectedEventSchedule = [];
 let bookedDateKeysSet = new Set();
 let lastResolvedSchedule = [];
 
+let maxSelectableDates = 4;
+
+function getMaxDatesForPackage(packageName = "") {
+  const normalized = String(packageName).toLowerCase();
+  if (normalized.includes("basic") || normalized.includes("small")) {
+    return 1;
+  }
+  // Standard, Medium, and Premium packages allow up to 4 dates
+  return 4;
+}
+
 const ceremonyChoices = [
   "Haldi",
   "Mehndi",
@@ -1760,11 +1771,22 @@ function toggleScheduleDate(dateObj) {
     selectedEventSchedule.splice(existingIndex, 1);
   } else {
     const chosenCeremony = eventCeremonySelect?.value || "Wedding";
-    selectedEventSchedule.push({
+    const newEntry = {
       dateKey: key,
       dateObj: new Date(dateObj.getTime()),
       eventLabel: chosenCeremony,
-    });
+    };
+
+    if (maxSelectableDates === 1) {
+      selectedEventSchedule = [newEntry];
+    } else if (selectedEventSchedule.length >= maxSelectableDates) {
+      if (eventDateSelectedLabel) {
+        eventDateSelectedLabel.textContent = `Max ${maxSelectableDates} dates allowed`;
+      }
+      return;
+    } else {
+      selectedEventSchedule.push(newEntry);
+    }
   }
 
   sortEventSchedule();
@@ -1856,11 +1878,11 @@ function renderEventCalendar() {
   updateSelectedDateLabel();
 }
 
-async function selectEventDate() {
+async function selectEventDate(maxDates = 4) {
   if (!eventDateOverlay) {
     return Promise.resolve(null);
   }
-  await fetchBookedDateKeys();
+  maxSelectableDates = maxDates;
 
   if (prefilledEventDate && prefilledEventDate >= calendarToday) {
     const prefillKey = dateToISO(prefilledEventDate);
@@ -1894,6 +1916,15 @@ async function selectEventDate() {
   eventDateOverlay.classList.remove("hidden");
   eventDateOverlay.setAttribute("aria-hidden", "false");
   document.body.classList.add("no-scroll");
+
+  // Sync booked dates in the background without delaying the modal
+  fetchBookedDateKeys().then(() => {
+    selectedEventSchedule = selectedEventSchedule.filter(
+      (item) => !bookedDateKeysSet.has(item.dateKey),
+    );
+    renderSelectedDatesList();
+    renderEventCalendar();
+  });
 
   return new Promise((resolve) => {
     resolveEventDate = resolve;
@@ -2060,6 +2091,9 @@ function setTravelStatusUI(stateType, message) {
 
 function updateTravelBreakdownUI(travelResult = null) {
   const basePrice = Number(activeBookingPackage?.price || 0);
+  const advPct = Number(travelResult?.pricing?.advancePercentage ?? 10);
+  const remPct = 100 - advPct;
+
   if (travelBasePriceEl)
     travelBasePriceEl.textContent = basePrice ? formatInr(basePrice) : "—";
 
@@ -2073,10 +2107,10 @@ function updateTravelBreakdownUI(travelResult = null) {
     }
     if (advanceChoiceNoteEl) {
       const baseAdv =
-        Math.round((basePrice * 0.2 + Number.EPSILON) * 100) / 100;
+        Math.round(((basePrice * advPct) / 100 + Number.EPSILON) * 100) / 100;
       advanceChoiceNoteEl.textContent = basePrice
-        ? `Pay ${formatInr(baseAdv)} now (20%) and the remaining 80% later.`
-        : "Pay 20% now and the remaining 80% later.";
+        ? `Pay ${formatInr(baseAdv)} now (${advPct}%) and the remaining ${remPct}% later.`
+        : `Pay ${advPct}% now and the remaining ${remPct}% later.`;
     }
     if (fullChoiceNoteEl) {
       fullChoiceNoteEl.textContent = basePrice
@@ -2110,7 +2144,7 @@ function updateTravelBreakdownUI(travelResult = null) {
   );
   const advanceAmount = Number(
     travelResult.pricing?.advanceAmount ??
-      Math.round((totalPrice * 0.2 + Number.EPSILON) * 100) / 100,
+      Math.round(((totalPrice * advPct) / 100 + Number.EPSILON) * 100) / 100,
   );
 
   if (travelCostValueEl) {
@@ -2146,8 +2180,8 @@ function updateTravelBreakdownUI(travelResult = null) {
   if (advanceChoiceNoteEl) {
     advanceChoiceNoteEl.textContent =
       travelCharge > 0
-        ? `Pay ${formatInr(advanceAmount)} now (20% of package + travel) and ${formatInr(Math.max(totalPrice - advanceAmount, 0))} later.`
-        : `Pay ${formatInr(advanceAmount)} now (20% of total) and ${formatInr(Math.max(totalPrice - advanceAmount, 0))} later.`;
+        ? `Pay ${formatInr(advanceAmount)} now (${advPct}% of package + travel) and ${formatInr(Math.max(totalPrice - advanceAmount, 0))} later.`
+        : `Pay ${formatInr(advanceAmount)} now (${advPct}% of total) and ${formatInr(Math.max(totalPrice - advanceAmount, 0))} later.`;
   }
   if (fullChoiceNoteEl) {
     fullChoiceNoteEl.textContent =
@@ -2928,7 +2962,8 @@ bookingBtns.forEach((btn) => {
       return;
     }
 
-    const eventDate = await selectEventDate();
+    const maxDatesAllowed = getMaxDatesForPackage(btn.dataset.packageName);
+    const eventDate = await selectEventDate(maxDatesAllowed);
     if (!eventDate) return;
 
     let selectedPackage;
@@ -3215,3 +3250,4 @@ function applyWhatsAppPrefillDate() {
 }
 
 applyWhatsAppPrefillDate();
+loadAvailablePackages().catch(() => {});

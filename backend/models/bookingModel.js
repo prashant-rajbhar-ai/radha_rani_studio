@@ -102,7 +102,7 @@ const bookingSchema = new mongoose.Schema(
     extraDaysCharge: { type: Number, min: 0, default: 0 },
     travelCharge: { type: Number, min: 0, default: 0 },
     travelDistanceKm: { type: Number, min: 0, default: null },
-    advancePercentage: { type: Number, default: 20, min: 20, max: 20 },
+    advancePercentage: { type: Number, default: 10, min: 10, max: 10 },
     // advanceAmount always represents the standard 20% booking advance.
     advanceAmount: { type: Number, min: 0 },
     // Customer/admin may choose to collect the 20% advance or the full package price initially.
