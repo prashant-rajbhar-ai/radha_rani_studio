@@ -31,7 +31,11 @@ const userSchema = new mongoose.Schema({
         const compact = value.replace(/[\s()-]/g, '');
         const indianMobile = compact.startsWith('+91')
           ? compact.slice(3)
-          : compact;
+          : compact.startsWith('91') && compact.length === 12
+            ? compact.slice(2)
+            : compact.startsWith('0') && compact.length === 11
+              ? compact.slice(1)
+              : compact;
         return /^[6-9]\d{9}$/.test(indianMobile);
       },
       message:

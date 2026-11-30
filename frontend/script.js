@@ -838,12 +838,13 @@ const registerWhatsappOtpInput = document.getElementById(
 
 const otpCooldownTimers = new Map();
 
-function startOtpCooldown(button, seconds = 30) {
+function startOtpCooldown(button, seconds = 30, resetLabel = "") {
   if (!button) return;
   const existing = otpCooldownTimers.get(button);
   if (existing) clearInterval(existing);
 
-  const originalLabel = button.dataset.label || button.textContent.trim();
+  const originalLabel =
+    resetLabel || button.dataset.label || button.textContent.trim();
   button.dataset.label = originalLabel;
   let remaining = seconds;
   button.disabled = true;
@@ -863,6 +864,166 @@ function startOtpCooldown(button, seconds = 30) {
 
   otpCooldownTimers.set(button, timer);
 }
+
+sendRegisterEmailOtpBtn?.addEventListener("click", async () => {
+  clearAuthFeedback();
+  const email = document.getElementById("register-email").value.trim();
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setAuthFeedback(
+      registerFeedback,
+      "Please enter a valid email address before requesting an OTP.",
+    );
+    document.getElementById("register-email").focus();
+    return;
+  }
+
+  sendRegisterEmailOtpBtn.disabled = true;
+  sendRegisterEmailOtpBtn.textContent = "Sending...";
+
+  try {
+    const response = await fetch(`${AUTH_OTP_API_BASE}/send-email-otp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const msg = data.error || data.message || "Failed to send email OTP.";
+      if (
+        response.status === 409 ||
+        /already exists|already registered/i.test(msg)
+      ) {
+        setAuthFeedback(registerFeedback, msg, "error");
+        showDuplicateAccountActions(email);
+        sendRegisterEmailOtpBtn.disabled = false;
+        sendRegisterEmailOtpBtn.textContent = "Send OTP";
+        return;
+      }
+      throw new Error(msg);
+    }
+
+    registerEmailOtpRow?.classList.remove("hidden");
+    registerEmailOtpInput?.focus();
+    setAuthFeedback(
+      registerFeedback,
+      "Verification code sent to your email address.",
+      "success",
+    );
+    startOtpCooldown(sendRegisterEmailOtpBtn, 30, "Send OTP");
+  } catch (error) {
+    sendRegisterEmailOtpBtn.disabled = false;
+    sendRegisterEmailOtpBtn.textContent = "Send OTP";
+    setAuthFeedback(registerFeedback, error.message, "error");
+  }
+});
+
+sendRegisterWhatsappOtpBtn?.addEventListener("click", async () => {
+  clearAuthFeedback();
+  const submittedPhoneNumber = document
+    .getElementById("register-phone")
+    .value.trim();
+  const compactPhoneNumber = submittedPhoneNumber.replace(/[\s()-]/g, "");
+  const indianMobileNumber = compactPhoneNumber.startsWith("+91")
+    ? compactPhoneNumber.slice(3)
+    : compactPhoneNumber;
+
+  if (!/^[6-9]\d{9}$/.test(indianMobileNumber)) {
+    setAuthFeedback(
+      registerFeedback,
+      "Please enter a valid 10-digit Indian WhatsApp number first.",
+    );
+    document.getElementById("register-phone").focus();
+    return;
+  }
+
+  sendRegisterWhatsappOtpBtn.disabled = true;
+  sendRegisterWhatsappOtpBtn.textContent = "Sending...";
+
+  try {
+    const response = await fetch(`${AUTH_OTP_API_BASE}/send-whatsapp-otp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: indianMobileNumber }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const msg = data.error || data.message || "Failed to send WhatsApp OTP.";
+      if (
+        response.status === 409 ||
+        /already exists|already registered/i.test(msg)
+      ) {
+        setAuthFeedback(registerFeedback, msg, "error");
+        showDuplicateAccountActions(
+          document.getElementById("register-email")?.value.trim() || "",
+        );
+        sendRegisterWhatsappOtpBtn.disabled = false;
+        sendRegisterWhatsappOtpBtn.textContent = "Send OTP";
+        return;
+      }
+      throw new Error(msg);
+    }
+
+    registerWhatsappOtpRow?.classList.remove("hidden");
+    registerWhatsappOtpInput?.focus();
+    setAuthFeedback(
+      registerFeedback,
+      "Verification code sent to your WhatsApp.",
+      "success",
+    );
+    startOtpCooldown(sendRegisterWhatsappOtpBtn, 30, "Send OTP");
+  } catch (error) {
+    sendRegisterWhatsappOtpBtn.disabled = false;
+    sendRegisterWhatsappOtpBtn.textContent = "Send OTP";
+    setAuthFeedback(registerFeedback, error.message, "error");
+  }
+});
+
+// FORGOT PASSWORD (SEND 6-DIGIT EMAIL CODE + RESET PASSWORD)
+sendForgotOtpBtn?.addEventListener("click", async () => {
+  setAuthFeedback(forgotFeedback, "");
+  const email = document.getElementById("forgot-email")?.value.trim() || "";
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setAuthFeedback(
+      forgotFeedback,
+      "Please enter your registered email address first.",
+    );
+    document.getElementById("forgot-email")?.focus();
+    return;
+  }
+
+  sendForgotOtpBtn.disabled = true;
+  sendForgotOtpBtn.textContent = "Sending...";
+
+  try {
+    const response = await fetch(`${API_BASE}/forgotPassword`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(
+        data.message || "Could not send password reset code. Please try again.",
+      );
+    }
+
+    forgotResetFields?.classList.remove("hidden");
+    forgotOtpInput?.focus();
+    setAuthFeedback(
+      forgotFeedback,
+      data.message ||
+        "A 6-digit password reset code has been sent to your email.",
+      "success",
+    );
+    startOtpCooldown(sendForgotOtpBtn, 30, "Send Code");
+  } catch (error) {
+    sendForgotOtpBtn.disabled = false;
+    sendForgotOtpBtn.textContent = "Send Code";
+    setAuthFeedback(forgotFeedback, error.message, "error");
+  }
+});
 
 sendRegisterEmailOtpBtn?.addEventListener("click", async () => {
   clearAuthFeedback();

@@ -44,7 +44,9 @@ function parseIndianMobile(rawPhone) {
     ? compact.slice(3)
     : compact.startsWith('91') && compact.length === 12
       ? compact.slice(2)
-      : compact;
+      : compact.startsWith('0') && compact.length === 11
+        ? compact.slice(1)
+        : compact;
 
   if (!/^[6-9]\d{9}$/.test(indianMobile)) return null;
   return {
@@ -365,7 +367,7 @@ exports.resetPassword = catchAsync(async (req, res, next) => {
   user.passwordConfirm = passwordConfirm;
   user.passwordResetToken = undefined;
   user.passwordResetExpires = undefined;
-  await user.save();
+  await user.save({ validateModifiedOnly: true });
 
   // 3) Log the user in and return a fresh JWT
   createSendToken(user, 200, res);
@@ -383,7 +385,7 @@ exports.updatePassword = catchAsync(async (req, res, next) => {
   // 3) If so, update password
   user.password = req.body.password;
   user.passwordConfirm = req.body.passwordConfirm;
-  await user.save();
+  await user.save({ validateModifiedOnly: true });
 
   // 4) Log user in, send JWT
   createSendToken(user, 200, res);
