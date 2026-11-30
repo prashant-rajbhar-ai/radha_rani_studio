@@ -2480,6 +2480,80 @@ p {
   color: #c8c1b8;
   cursor: not-allowed;
 }
+
+.event-date-day.is-booked {
+  background: #fdecec;
+  color: #9b3029;
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+
+.event-ceremony-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #eee7dc;
+  font-size: 0.84rem;
+}
+
+.event-ceremony-bar label {
+  font-weight: 600;
+  color: #312418;
+}
+
+.event-ceremony-bar select {
+  border: 1.5px solid #d7cbb8;
+  border-radius: 6px;
+  padding: 6px 10px;
+  background: #fdfaf4;
+  color: #312418;
+  font: 600 0.84rem inherit;
+  cursor: pointer;
+}
+
+.event-selected-dates-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.event-selected-date-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid #eadcc5;
+  border-radius: 7px;
+  background: #fdfaf4;
+  font-size: 0.82rem;
+}
+
+.event-selected-date-chip select {
+  border: 1px solid #d7cbb8;
+  border-radius: 5px;
+  padding: 3px 6px;
+  background: #fff;
+  color: #312418;
+  font-size: 0.78rem;
+}
+
+.event-remove-date-btn {
+  border: 0;
+  background: transparent;
+  color: #9b3029;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
 .event-date-actions {
   display: flex;
   justify-content: flex-end;

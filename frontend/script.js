@@ -1596,7 +1596,7 @@ window.addEventListener("storage", (event) => {
 ////////////////////////////////////////////
 // LIVE RAZORPAY FRONTEND GATEWAY CHECKOUT
 
-// Custom branded event-date calendar. Returns YYYY-MM-DD or null if cancelled.
+// Custom branded multi-date ceremony calendar. Returns primary YYYY-MM-DD or null if cancelled.
 const eventDateOverlay = document.getElementById("event-date-overlay");
 const eventDateSelectedLabel = document.getElementById(
   "event-date-selected-label",
@@ -1604,11 +1604,29 @@ const eventDateSelectedLabel = document.getElementById(
 const eventDateMonth = document.getElementById("event-date-month");
 const eventDateYear = document.getElementById("event-date-year");
 const eventDateDays = document.getElementById("event-date-days");
+const eventSelectedDatesList = document.getElementById(
+  "event-selected-dates-list",
+);
+const eventCeremonySelect = document.getElementById("event-ceremony-select");
+
 let calendarViewDate = new Date();
 let calendarSelectedDate = null;
 let resolveEventDate = null;
-
 let prefilledEventDate = null;
+
+let selectedEventSchedule = [];
+let bookedDateKeysSet = new Set();
+let lastResolvedSchedule = [];
+
+const ceremonyChoices = [
+  "Haldi",
+  "Mehndi",
+  "Tilak",
+  "Wedding",
+  "Reception",
+  "Pre-Wedding",
+  "Event Day",
+];
 
 const calendarMonthNames = [
   "January",
@@ -1634,14 +1652,130 @@ function dateToISO(date) {
   return `${year}-${month}-${day}`;
 }
 
+async function fetchBookedDateKeys() {
+  try {
+    const res = await fetch(`${BOOKING_API_BASE}/booked-dates`);
+    const data = await res.json().catch(() => ({}));
+    const rawList =
+      data?.bookedDates || data?.data?.bookedDates || data?.data?.dates || [];
+    if (Array.isArray(rawList)) {
+      bookedDateKeysSet = new Set(
+        rawList
+          .map((item) =>
+            typeof item === "string"
+              ? item.slice(0, 10)
+              : String(item?.dateKey || item?.date || "").slice(0, 10),
+          )
+          .filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k)),
+      );
+    }
+  } catch (err) {
+    console.warn("Could not load booked dates:", err);
+  }
+}
+
+function sortEventSchedule() {
+  selectedEventSchedule.sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+}
+
 function updateSelectedDateLabel() {
-  eventDateSelectedLabel.textContent = calendarSelectedDate
-    ? calendarSelectedDate.toLocaleDateString("en-IN", {
+  if (!eventDateSelectedLabel) return;
+  if (selectedEventSchedule.length === 0) {
+    eventDateSelectedLabel.textContent = "Select date(s)";
+    return;
+  }
+  if (selectedEventSchedule.length === 1) {
+    eventDateSelectedLabel.textContent =
+      selectedEventSchedule[0].dateObj.toLocaleDateString("en-IN", {
         weekday: "short",
         month: "short",
         day: "numeric",
-      })
-    : "Select a date";
+      });
+    return;
+  }
+  eventDateSelectedLabel.textContent = `${selectedEventSchedule.length} dates selected`;
+}
+
+function renderSelectedDatesList() {
+  if (!eventSelectedDatesList) return;
+  sortEventSchedule();
+  eventSelectedDatesList.innerHTML = "";
+
+  selectedEventSchedule.forEach((entry, idx) => {
+    const chip = document.createElement("div");
+    chip.className = "event-selected-date-chip";
+
+    const formatted = entry.dateObj.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+
+    const optionsMarkup = ceremonyChoices
+      .map(
+        (label) =>
+          `<option value="${escapeFeedbackHtml(label)}" ${label === entry.eventLabel ? "selected" : ""}>${escapeFeedbackHtml(label)}</option>`,
+      )
+      .join("");
+
+    chip.innerHTML = `
+      <span><strong>${escapeFeedbackHtml(formatted)}</strong></span>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <select aria-label="Ceremony for ${escapeFeedbackHtml(formatted)}">${optionsMarkup}</select>
+        <button type="button" class="event-remove-date-btn" aria-label="Remove ${escapeFeedbackHtml(formatted)}">&times;</button>
+      </div>
+    `;
+
+    chip.querySelector("select")?.addEventListener("change", (e) => {
+      selectedEventSchedule[idx].eventLabel = e.target.value;
+    });
+
+    chip
+      .querySelector(".event-remove-date-btn")
+      ?.addEventListener("click", () => {
+        selectedEventSchedule = selectedEventSchedule.filter(
+          (item) => item.dateKey !== entry.dateKey,
+        );
+        calendarSelectedDate =
+          selectedEventSchedule.length > 0
+            ? new Date(selectedEventSchedule[0].dateObj.getTime())
+            : null;
+        updateSelectedDateLabel();
+        renderSelectedDatesList();
+        renderEventCalendar();
+      });
+
+    eventSelectedDatesList.appendChild(chip);
+  });
+}
+
+function toggleScheduleDate(dateObj) {
+  const key = dateToISO(dateObj);
+  if (bookedDateKeysSet.has(key) || dateObj < calendarToday) return;
+
+  const existingIndex = selectedEventSchedule.findIndex(
+    (item) => item.dateKey === key,
+  );
+  if (existingIndex >= 0) {
+    selectedEventSchedule.splice(existingIndex, 1);
+  } else {
+    const chosenCeremony = eventCeremonySelect?.value || "Wedding";
+    selectedEventSchedule.push({
+      dateKey: key,
+      dateObj: new Date(dateObj.getTime()),
+      eventLabel: chosenCeremony,
+    });
+  }
+
+  sortEventSchedule();
+  calendarSelectedDate =
+    selectedEventSchedule.length > 0
+      ? new Date(selectedEventSchedule[0].dateObj.getTime())
+      : null;
+
+  updateSelectedDateLabel();
+  renderSelectedDatesList();
+  renderEventCalendar();
 }
 
 function renderEventCalendar() {
@@ -1683,6 +1817,12 @@ function renderEventCalendar() {
       calendarViewDate.getMonth(),
       day,
     );
+    const dateKey = dateToISO(date);
+    const isBooked = bookedDateKeysSet.has(dateKey);
+    const isPicked = selectedEventSchedule.some(
+      (item) => item.dateKey === dateKey,
+    );
+
     const button = document.createElement("button");
     button.type = "button";
     button.className = "event-date-day";
@@ -1695,44 +1835,61 @@ function renderEventCalendar() {
         year: "numeric",
       }),
     );
+
     if (date < calendarToday) {
       button.disabled = true;
       button.classList.add("is-past");
+    } else if (isBooked) {
+      button.disabled = true;
+      button.classList.add("is-booked");
+      button.title = "Already booked";
     }
-    if (
-      calendarSelectedDate &&
-      dateToISO(date) === dateToISO(calendarSelectedDate)
-    ) {
+
+    if (isPicked) {
       button.classList.add("is-selected");
       button.setAttribute("aria-pressed", "true");
     }
-    button.addEventListener("click", () => {
-      calendarSelectedDate = date;
-      updateSelectedDateLabel();
-      renderEventCalendar();
-    });
+
+    button.addEventListener("click", () => toggleScheduleDate(date));
     eventDateDays.appendChild(button);
   }
   updateSelectedDateLabel();
 }
 
-function selectEventDate() {
+async function selectEventDate() {
   if (!eventDateOverlay) {
-    // Fail safely if the calendar markup has not been added.
     return Promise.resolve(null);
   }
+  await fetchBookedDateKeys();
+
   if (prefilledEventDate && prefilledEventDate >= calendarToday) {
-    calendarSelectedDate = new Date(prefilledEventDate.getTime());
+    const prefillKey = dateToISO(prefilledEventDate);
+    if (!bookedDateKeysSet.has(prefillKey)) {
+      selectedEventSchedule = [
+        {
+          dateKey: prefillKey,
+          dateObj: new Date(prefilledEventDate.getTime()),
+          eventLabel: eventCeremonySelect?.value || "Wedding",
+        },
+      ];
+      calendarSelectedDate = new Date(prefilledEventDate.getTime());
+    } else {
+      selectedEventSchedule = [];
+      calendarSelectedDate = null;
+    }
     calendarViewDate = new Date(
       prefilledEventDate.getFullYear(),
       prefilledEventDate.getMonth(),
       1,
     );
   } else {
+    selectedEventSchedule = [];
     calendarSelectedDate = null;
     calendarViewDate = new Date(Math.max(Date.now(), calendarToday.getTime()));
     calendarViewDate.setDate(1);
   }
+
+  renderSelectedDatesList();
   renderEventCalendar();
   eventDateOverlay.classList.remove("hidden");
   eventDateOverlay.setAttribute("aria-hidden", "false");
@@ -1808,11 +1965,17 @@ document
   .getElementById("event-date-cancel")
   ?.addEventListener("click", () => closeEventDatePicker(null));
 document.getElementById("event-date-confirm")?.addEventListener("click", () => {
-  if (!calendarSelectedDate) {
-    eventDateSelectedLabel.textContent = "Please select a date";
+  if (selectedEventSchedule.length === 0) {
+    eventDateSelectedLabel.textContent = "Select at least one date";
     return;
   }
-  closeEventDatePicker(dateToISO(calendarSelectedDate));
+  sortEventSchedule();
+  lastResolvedSchedule = selectedEventSchedule.map((item) => ({
+    dateKey: item.dateKey,
+    date: item.dateKey,
+    eventLabel: item.eventLabel,
+  }));
+  closeEventDatePicker(lastResolvedSchedule[0].dateKey);
 });
 eventDateOverlay?.addEventListener("click", (event) => {
   if (event.target === eventDateOverlay) closeEventDatePicker(null);
@@ -2808,6 +2971,8 @@ bookingBtns.forEach((btn) => {
           },
           body: JSON.stringify({
             eventDate,
+            eventDateKeys: lastResolvedSchedule.map((d) => d.dateKey),
+            eventSchedule: lastResolvedSchedule,
             eventLocation,
             advancePolicyAccepted,
             paymentChoice,
@@ -3017,6 +3182,7 @@ function applyWhatsAppPrefillDate() {
   const targetDate = parsePrefillDateFromUrl();
   if (!targetDate) return;
 
+  const prefillKey = dateToISO(targetDate);
   prefilledEventDate = targetDate;
   calendarSelectedDate = new Date(targetDate.getTime());
   calendarViewDate = new Date(
@@ -3024,7 +3190,17 @@ function applyWhatsAppPrefillDate() {
     targetDate.getMonth(),
     1,
   );
+
+  selectedEventSchedule = [
+    {
+      dateKey: prefillKey,
+      dateObj: new Date(targetDate.getTime()),
+      eventLabel: eventCeremonySelect?.value || "Wedding",
+    },
+  ];
+
   updateSelectedDateLabel();
+  renderSelectedDatesList();
   renderEventCalendar();
 
   const formatted = targetDate.toLocaleDateString("en-IN", {

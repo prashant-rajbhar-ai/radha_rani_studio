@@ -1794,6 +1794,35 @@
             ><span>Th</span><span>Fr</span><span>Sa</span>
           </div>
           <div class="event-date-days" id="event-date-days"></div>
+          <div class="event-date-weekdays" aria-hidden="true">
+            <span>Su</span><span>Mo</span><span>Tu</span><span>We</span
+            ><span>Th</span><span>Fr</span><span>Sa</span>
+          </div>
+          <div class="event-date-days" id="event-date-days"></div>
+
+          <div class="event-ceremony-bar">
+            <label for="event-ceremony-select"
+              >Ceremony for next picked date:</label
+            >
+            <select
+              id="event-ceremony-select"
+              aria-label="Select ceremony type"
+            >
+              <option value="Wedding" selected>Wedding</option>
+              <option value="Haldi">Haldi</option>
+              <option value="Mehndi">Mehndi</option>
+              <option value="Tilak">Tilak</option>
+              <option value="Reception">Reception</option>
+              <option value="Pre-Wedding">Pre-Wedding</option>
+              <option value="Event Day">Event Day</option>
+            </select>
+          </div>
+
+          <div
+            class="event-selected-dates-list"
+            id="event-selected-dates-list"
+            aria-live="polite"
+          ></div>
         </div>
         <div class="event-date-actions">
           <button type="button" id="event-date-cancel">CANCEL</button>
