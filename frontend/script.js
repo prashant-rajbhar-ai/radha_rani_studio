@@ -2573,6 +2573,34 @@ function formatReceiptShortDate(value) {
   });
 }
 
+function getReceiptScheduleLines(booking, fallbackEventDate) {
+  const schedule =
+    Array.isArray(booking?.eventSchedule) && booking.eventSchedule.length > 0
+      ? booking.eventSchedule
+      : Array.isArray(lastResolvedSchedule) && lastResolvedSchedule.length > 0
+        ? lastResolvedSchedule
+        : null;
+
+  if (schedule) {
+    return schedule.map((item) => {
+      const dateStr = formatReceiptShortDate(item.dateKey || item.date);
+      const label = String(item.eventLabel || "").trim();
+      const showLabel =
+        label && !/^event day$/i.test(label) && !/^day \d+$/i.test(label);
+      return showLabel ? `${dateStr} (${label})` : dateStr;
+    });
+  }
+
+  if (
+    Array.isArray(booking?.eventDateKeys) &&
+    booking.eventDateKeys.length > 0
+  ) {
+    return booking.eventDateKeys.map((key) => formatReceiptShortDate(key));
+  }
+
+  return [formatReceiptDate(booking?.eventDate || fallbackEventDate)];
+}
+
 function showBookingReceipt({
   booking,
   packageName,
@@ -2682,39 +2710,53 @@ function showBookingReceipt({
   setReceiptValue("receipt-phone", userPhone);
   setReceiptValue("receipt-number", receiptId);
   setReceiptValue("receipt-package", resolvedPackageName);
+  const scheduleLines = getReceiptScheduleLines(booking, eventDate);
   setReceiptValue(
-    "receipt-event-date",
-    formatReceiptDate(booking?.eventDate || eventDate),
+    "receipt-date-label",
+    scheduleLines.length > 1 ? "Dates:" : "Date:",
   );
+  const receiptDateEl = document.getElementById("receipt-event-date");
+  if (receiptDateEl) {
+    receiptDateEl.innerHTML = scheduleLines
+      .map(
+        (line) =>
+          `<span class="receipt-date-line">${escapeFeedbackHtml(line)}</span>`,
+      )
+      .join("");
+  }
   setReceiptValue("receipt-venue", venueDetails);
 
   // Payment Summary Ledger Rows
+  const coverageSuffix =
+    scheduleLines.length > 1 ? ` (${scheduleLines.length} days coverage)` : "";
+  const extraDaysCharge = Number(booking?.extraDaysCharge || 0);
+
+  // Payment Summary Ledger Rows
   const ledgerRows = [];
-  if (travelCharge > 0) {
+  if (travelCharge > 0 || hasTravelDistance || extraDaysCharge > 0) {
     ledgerRows.push({
-      label: `Base Package - ${resolvedPackageName}`,
+      label: `Base Package - ${resolvedPackageName}${coverageSuffix}`,
       amount: formatReceiptInr(basePackagePrice),
     });
-    ledgerRows.push({
-      label: hasTravelDistance
-        ? `Travel Cost (${booking.travelDistanceKm} km one-way)`
-        : "Travel Cost",
-      amount: formatReceiptInr(travelCharge),
-    });
-    ledgerRows.push({
-      label: "Total Booking Price",
-      amount: formatReceiptInr(packageTotal),
-      strong: true,
-    });
-  } else if (hasTravelDistance) {
-    ledgerRows.push({
-      label: `Base Package - ${resolvedPackageName}`,
-      amount: formatReceiptInr(basePackagePrice),
-    });
-    ledgerRows.push({
-      label: `Travel Cost (Free within 25 km; ${booking.travelDistanceKm} km one-way)`,
-      amount: formatReceiptInr(0),
-    });
+    if (extraDaysCharge > 0) {
+      ledgerRows.push({
+        label: `Additional Coverage (${booking.extraDaysCount || 1} extra day${Number(booking.extraDaysCount) > 1 ? "s" : ""})`,
+        amount: formatReceiptInr(extraDaysCharge),
+      });
+    }
+    if (travelCharge > 0) {
+      ledgerRows.push({
+        label: hasTravelDistance
+          ? `Travel Cost (${booking.travelDistanceKm} km one-way)`
+          : "Travel Cost",
+        amount: formatReceiptInr(travelCharge),
+      });
+    } else if (hasTravelDistance) {
+      ledgerRows.push({
+        label: `Travel Cost (Free within 25 km; ${booking.travelDistanceKm} km one-way)`,
+        amount: formatReceiptInr(0),
+      });
+    }
     ledgerRows.push({
       label: "Total Booking Price",
       amount: formatReceiptInr(packageTotal),
@@ -2722,7 +2764,7 @@ function showBookingReceipt({
     });
   } else {
     ledgerRows.push({
-      label: `Photography Package - ${resolvedPackageName}`,
+      label: `Photography Package - ${resolvedPackageName}${coverageSuffix}`,
       amount: formatReceiptInr(packageTotal),
     });
   }
@@ -2796,7 +2838,7 @@ function showBookingReceipt({
     `Receipt No: ${shortCode} (Ref: ${receiptId})`,
     `Customer: ${userName} (${userEmail} | ${userPhone})`,
     `Package: ${resolvedPackageName}`,
-    `Event date: ${formatReceiptDate(booking?.eventDate || eventDate)}`,
+    `Event ${scheduleLines.length > 1 ? "dates" : "date"}: ${scheduleLines.join(", ")}`,
     `Event venue: ${venueDetails}`,
     `Total booking price: ${formatReceiptInr(packageTotal)}`,
     `Amount received: ${formatReceiptInr(paidAmount)}`,

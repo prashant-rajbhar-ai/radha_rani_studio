@@ -2986,12 +2986,19 @@ p {
   flex-direction: column;
   gap: 5px;
 }
+
 .receipt-card-list > div {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-columns: 54px minmax(0, 1fr);
   gap: 6px;
   font-size: 0.78rem;
   line-height: 1.4;
+}
+.receipt-date-line {
+  display: block;
+}
+.receipt-date-line + .receipt-date-line {
+  margin-top: 2px;
 }
 .receipt-card-list dt {
   font-weight: 700;
