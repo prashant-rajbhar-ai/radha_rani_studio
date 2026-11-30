@@ -9,11 +9,12 @@ const { evaluateTravelForLocation } = require('../utils/travelPricingService');
 const {
   ADVANCE_PERCENTAGE,
   roundMoney,
+  calculateMultiDayPricing,
   calculateAdvance,
-  normalizeEventDate,
+  normalizeEventDates,
   normalizeIndianPhone,
   normalizeEventLocation,
-  ensureEventDateAvailable,
+  ensureEventDatesAvailable,
   expireTemporaryHolds,
   isDuplicateDateError,
 } = require('../utils/bookingService');
@@ -154,8 +155,11 @@ exports.getDashboardSummary = catchAsync(async (req, res) => {
   ]);
 
   const upcomingBookings = await Booking.countDocuments({
-    eventDate: { $gte: today },
     paymentStatus: { $nin: ['failed', 'cancelled'] },
+    $or: [
+      { eventDate: { $gte: today } },
+      { eventDateKeys: { $gte: todayIndia } },
+    ],
   });
 
   res.status(200).json({
@@ -182,6 +186,7 @@ exports.getAllBookings = catchAsync(async (req, res) => {
     100,
   );
   const filter = {};
+  const andClauses = [];
 
   const allowedStatuses = [
     'pending',
@@ -195,19 +200,31 @@ exports.getAllBookings = catchAsync(async (req, res) => {
   if (req.query.bookingSource === 'offline') filter.bookingSource = 'offline';
   if (req.query.bookingSource === 'online') {
     // Historical bookings predate the bookingSource field and are treated as online.
-    filter.$or = [
-      { bookingSource: 'online' },
-      { bookingSource: { $exists: false } },
-    ];
+    andClauses.push({
+      $or: [{ bookingSource: 'online' }, { bookingSource: { $exists: false } }],
+    });
   }
 
   if (req.query.from || req.query.to) {
-    filter.eventDate = {};
-    if (req.query.from)
-      filter.eventDate.$gte = new Date(`${req.query.from}T00:00:00.000Z`);
-    if (req.query.to)
-      filter.eventDate.$lte = new Date(`${req.query.to}T23:59:59.999Z`);
+    const dateClause = {};
+    const keyClause = {};
+    if (req.query.from) {
+      dateClause.$gte = new Date(`${req.query.from}T00:00:00.000Z`);
+      keyClause.$gte = req.query.from;
+    }
+    if (req.query.to) {
+      dateClause.$lte = new Date(`${req.query.to}T23:59:59.999Z`);
+      keyClause.$lte = req.query.to;
+    }
+    andClauses.push({
+      $or: [
+        { eventDate: dateClause },
+        { eventDateKeys: { $elemMatch: keyClause } },
+      ],
+    });
   }
+
+  if (andClauses.length) filter.$and = andClauses;
 
   const [bookings, total] = await Promise.all([
     Booking.find(filter)
@@ -275,8 +292,34 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
       new AppError('Please select a valid photography package.', 404),
     );
 
-  const { eventDateKey, eventDate } = normalizeEventDate(req.body.eventDate);
+  const { eventDate, eventDateKey, eventDateKeys, eventSchedule, totalDays } =
+    normalizeEventDates({
+      eventSchedule: req.body.eventSchedule,
+      eventDates: req.body.eventDates,
+      eventDate: req.body.eventDate,
+    });
   const eventLocation = normalizeEventLocation(req.body.eventLocation);
+
+  const dayPricing = calculateMultiDayPricing(pkg.name, pkg.price, totalDays);
+
+  // Admin can optionally override extraDaysCharge for custom offline deals
+  const hasManualExtraDays =
+    req.body.extraDaysCharge !== undefined &&
+    req.body.extraDaysCharge !== null &&
+    String(req.body.extraDaysCharge).trim() !== '';
+  let extraDaysCharge = dayPricing.extraDaysCharge;
+  if (hasManualExtraDays) {
+    const parsedExtra = roundMoney(req.body.extraDaysCharge);
+    if (!Number.isFinite(parsedExtra) || parsedExtra < 0) {
+      return next(
+        new AppError(
+          'Extra days charge must be zero or a positive amount.',
+          400,
+        ),
+      );
+    }
+    extraDaysCharge = parsedExtra;
+  }
 
   // Admin can pass an explicit travelCharge (e.g., 0 to waive or a custom outstation quote);
   // otherwise compute travel automatically from the venue location.
@@ -305,10 +348,10 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
     travelDistanceKm = travel.distanceKm;
   }
 
-  await ensureEventDateAvailable(eventDateKey);
+  await ensureEventDatesAvailable(eventDateKeys);
 
-  const basePackagePrice = roundMoney(pkg.price);
-  const price = roundMoney(basePackagePrice + travelCharge);
+  const basePackagePrice = dayPricing.basePackagePrice;
+  const price = roundMoney(basePackagePrice + extraDaysCharge + travelCharge);
   const advanceAmount = calculateAdvance(price);
   const initialPaymentAmount = paymentChoice === 'full' ? price : advanceAmount;
   const balanceDue = roundMoney(Math.max(price - initialPaymentAmount, 0));
@@ -320,6 +363,10 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
     bookingSource: 'offline',
     price,
     basePackagePrice,
+    includedDays: dayPricing.includedDays,
+    extraDaysCount: dayPricing.extraDaysCount,
+    extraDayRate: dayPricing.extraDayRate,
+    extraDaysCharge,
     travelCharge,
     travelDistanceKm,
     advancePercentage: ADVANCE_PERCENTAGE,
@@ -345,6 +392,8 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
     ],
     eventDate,
     eventDateKey,
+    eventDateKeys,
+    eventSchedule,
     eventLocation,
     paymentStatus: balanceDue <= 0 ? 'paid' : 'partially_paid',
     policyAcceptedAt: new Date(),
@@ -360,7 +409,7 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
     if (isDuplicateDateError(error)) {
       return next(
         new AppError(
-          'This event date has just been reserved by another booking. No offline booking was created.',
+          'One or more selected dates were just reserved by another booking. No offline booking was created.',
           409,
         ),
       );
@@ -380,14 +429,16 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
     }),
   ]);
 
+  const dateLabel = totalDays > 1 ? `${totalDays} event dates` : 'event date';
+
   res.status(201).json({
     status: 'success',
     receiptEmail,
     receiptWhatsapp,
     message:
       paymentChoice === 'full'
-        ? 'Offline booking saved. Full payment recorded and event date reserved.'
-        : 'Offline booking saved. The 20% advance was recorded and the event date reserved.',
+        ? `Offline booking saved. Full payment recorded and ${dateLabel} reserved.`
+        : `Offline booking saved. The 20% advance was recorded and ${dateLabel} reserved.`,
     data: { booking: populated },
   });
 });

@@ -27,6 +27,24 @@ const eventLocationSchema = new mongoose.Schema(
   { _id: false },
 );
 
+const eventScheduleItemSchema = new mongoose.Schema(
+  {
+    dateKey: {
+      type: String,
+      required: true,
+      match: /^\d{4}-\d{2}-\d{2}$/,
+    },
+    date: { type: Date, required: true },
+    eventLabel: {
+      type: String,
+      trim: true,
+      maxlength: 40,
+      default: 'Event Day',
+    },
+  },
+  { _id: false },
+);
+
 const clientDetailsSchema = new mongoose.Schema(
   {
     name: { type: String, trim: true, required: true, maxlength: 100 },
@@ -75,7 +93,15 @@ const bookingSchema = new mongoose.Schema(
       default: 'online',
       index: true,
     },
+    // Total booking price = basePackagePrice + extraDaysCharge + travelCharge
     price: { type: Number, required: true, min: 0.01 },
+    basePackagePrice: { type: Number, min: 0 },
+    includedDays: { type: Number, min: 1, default: 1 },
+    extraDaysCount: { type: Number, min: 0, default: 0 },
+    extraDayRate: { type: Number, min: 0, default: 0 },
+    extraDaysCharge: { type: Number, min: 0, default: 0 },
+    travelCharge: { type: Number, min: 0, default: 0 },
+    travelDistanceKm: { type: Number, min: 0, default: null },
     advancePercentage: { type: Number, default: 20, min: 20, max: 20 },
     // advanceAmount always represents the standard 20% booking advance.
     advanceAmount: { type: Number, min: 0 },
@@ -86,13 +112,24 @@ const bookingSchema = new mongoose.Schema(
     amountPaid: { type: Number, min: 0 },
     balanceDue: { type: Number, min: 0 },
     paymentEntries: { type: [paymentEntrySchema], default: [] },
+    // First chronological event date (kept for sorting, reminders & legacy compatibility)
     eventDate: {
       type: Date,
       required: [true, 'Please provide the date of the event'],
     },
     eventDateKey: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ },
-    // Online orders reserve the date temporarily while the customer completes Razorpay.
-    // The key is unset after a dismissed/expired order; confirmed bookings retain it.
+    // All reserved YYYY-MM-DD dates for multi-day Indian weddings (Haldi, Mehndi, Tilak, Wedding).
+    // Must stay `default: undefined` so the sparse unique index ignores failed/cancelled/legacy docs.
+    eventDateKeys: {
+      type: [String],
+      default: undefined,
+    },
+    eventSchedule: {
+      type: [eventScheduleItemSchema],
+      default: [],
+    },
+    // Online orders reserve the date(s) temporarily while the customer completes Razorpay.
+    // The keys are unset after a dismissed/expired order; confirmed bookings retain them.
     reservationExpiresAt: { type: Date, default: null },
     eventLocation: { type: eventLocationSchema, default: undefined },
     paymentStatus: {
@@ -132,11 +169,16 @@ const bookingSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-// A sparse unique index lets legacy bookings (which have no eventDateKey) remain
-// readable while ensuring every newly reserved online/offline date is unique.
+// Sparse unique index on primary eventDateKey for legacy compatibility
 bookingSchema.index(
   { eventDateKey: 1 },
   { unique: true, sparse: true, name: 'unique_booking_event_date' },
+);
+
+// Multikey sparse unique index on eventDateKeys so NO single day can be double-booked across weddings
+bookingSchema.index(
+  { eventDateKeys: 1 },
+  { unique: true, sparse: true, name: 'unique_booking_event_dates' },
 );
 
 bookingSchema.pre(/^find/, function populateBookingRelations(next) {

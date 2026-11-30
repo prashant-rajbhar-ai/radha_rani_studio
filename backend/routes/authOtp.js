@@ -3,6 +3,7 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const { MailtrapClient } = require('mailtrap');
 const OtpVerification = require('../models/otpVerification');
+const User = require('../models/userModel');
 
 const router = express.Router();
 
@@ -14,13 +15,21 @@ const OTP_TEMPLATE_NAME =
   process.env.WHATSAPP_OTP_TEMPLATE || 'radha_rani_login_otp';
 const OTP_TEMPLATE_LANG = process.env.WHATSAPP_OTP_TEMPLATE_LANG || 'en';
 
+const isSandbox =
+  String(process.env.MAILTRAP_SANDBOX || 'false').toLowerCase() === 'true';
+const sandboxIdRaw = String(process.env.MAILTRAP_SANDBOX_ID || '').trim();
+const sandboxId = sandboxIdRaw ? Number(sandboxIdRaw) : undefined;
+
 const mailtrapClient = new MailtrapClient({
   token: process.env.MAILTRAP_API_KEY,
-  sandbox: process.env.MAILTRAP_SANDBOX === 'true',
+  sandbox: isSandbox,
+  ...(isSandbox && Number.isSafeInteger(sandboxId) && sandboxId > 0
+    ? { sandboxId }
+    : {}),
 });
 
 function generateOtp() {
-  return String(crypto.randomInt(100000, 999999));
+  return String(crypto.randomInt(100000, 1000000));
 }
 
 function hashOtp(code) {
@@ -35,9 +44,23 @@ function normalizeEmail(raw = '') {
   return String(raw).trim().toLowerCase();
 }
 
-function normalizePhone(raw = '') {
+function parseIndianPhone(raw = '') {
   const digits = String(raw).replace(/\D/g, '');
-  return digits.length === 10 ? `91${digits}` : digits;
+  let tenDigit = digits;
+
+  if (digits.length === 12 && digits.startsWith('91')) {
+    tenDigit = digits.slice(2);
+  } else if (digits.length === 11 && digits.startsWith('0')) {
+    tenDigit = digits.slice(1);
+  }
+
+  if (!/^[6-9]\d{9}$/.test(tenDigit)) return null;
+
+  return {
+    tenDigit,
+    waPhone: `91${tenDigit}`,
+    e164: `+91${tenDigit}`,
+  };
 }
 
 async function sendWhatsAppAuthOtp(toPhone, otpCode) {
@@ -90,6 +113,17 @@ router.post('/send-email-otp', async (req, res) => {
         .json({ error: 'Please enter a valid email address.' });
     }
 
+    // Block duplicate email before sending any OTP
+    const existingEmail = await User.findOne({ email })
+      .setOptions({ skipActiveFilter: true })
+      .lean();
+    if (existingEmail) {
+      return res.status(409).json({
+        error:
+          'An account with this email address already exists. Please log in or use Forgot Password.',
+      });
+    }
+
     const code = generateOtp();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
@@ -136,29 +170,46 @@ router.post('/send-email-otp', async (req, res) => {
 // POST /api/v1/auth/send-whatsapp-otp
 router.post('/send-whatsapp-otp', async (req, res) => {
   try {
-    const phone = normalizePhone(req.body.phone);
-    if (!phone || phone.length < 12) {
+    const parsedPhone = parseIndianPhone(req.body.phone);
+    if (!parsedPhone) {
       return res
         .status(400)
-        .json({ error: 'Please enter a valid 10-digit WhatsApp number.' });
+        .json({
+          error: 'Please enter a valid 10-digit Indian WhatsApp number.',
+        });
+    }
+
+    // Block duplicate WhatsApp / mobile number before calling Meta Cloud API
+    const existingPhone = await User.findOne({
+      phoneNumber: {
+        $in: [parsedPhone.e164, parsedPhone.tenDigit, parsedPhone.waPhone],
+      },
+    })
+      .setOptions({ skipActiveFilter: true })
+      .lean();
+    if (existingPhone) {
+      return res.status(409).json({
+        error:
+          'An account with this WhatsApp / mobile number already exists. Please log in or use Forgot Password.',
+      });
     }
 
     const code = generateOtp();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
     await OtpVerification.deleteMany({
-      target: phone,
+      target: parsedPhone.waPhone,
       channel: 'whatsapp',
       verified: false,
     });
     await OtpVerification.create({
-      target: phone,
+      target: parsedPhone.waPhone,
       channel: 'whatsapp',
       codeHash: hashOtp(code),
       expiresAt,
     });
 
-    await sendWhatsAppAuthOtp(phone, code);
+    await sendWhatsAppAuthOtp(parsedPhone.waPhone, code);
 
     return res.json({
       ok: true,
@@ -220,13 +271,14 @@ async function checkOtpRecord(channel, target, inputCode) {
 router.post('/verify-dual-otp', async (req, res) => {
   try {
     const email = normalizeEmail(req.body.email);
-    const phone = normalizePhone(req.body.phone);
+    const parsedPhone = parseIndianPhone(req.body.phone);
     const emailOtp = String(req.body.emailOtp || '').trim();
     const whatsappOtp = String(req.body.whatsappOtp || '').trim();
 
-    if (!email || !phone || !emailOtp || !whatsappOtp) {
+    if (!email || !parsedPhone || !emailOtp || !whatsappOtp) {
       return res.status(400).json({
-        error: 'Email, WhatsApp number, and both OTP codes are required.',
+        error:
+          'Email, valid Indian WhatsApp number, and both OTP codes are required.',
       });
     }
 
@@ -235,7 +287,11 @@ router.post('/verify-dual-otp', async (req, res) => {
       return res.status(emailCheck.status).json({ error: emailCheck.error });
     }
 
-    const waCheck = await checkOtpRecord('whatsapp', phone, whatsappOtp);
+    const waCheck = await checkOtpRecord(
+      'whatsapp',
+      parsedPhone.waPhone,
+      whatsappOtp,
+    );
     if (!waCheck.ok) {
       return res.status(waCheck.status).json({ error: waCheck.error });
     }
@@ -243,7 +299,7 @@ router.post('/verify-dual-otp', async (req, res) => {
     let token = null;
     if (process.env.JWT_SECRET) {
       token = jwt.sign(
-        { email, phone, verified: true },
+        { email, phone: parsedPhone.waPhone, verified: true },
         process.env.JWT_SECRET,
         { expiresIn: process.env.JWT_EXPIRES_IN || '7d' },
       );
@@ -252,7 +308,7 @@ router.post('/verify-dual-otp', async (req, res) => {
     return res.json({
       ok: true,
       message: 'Email and WhatsApp verified successfully.',
-      client: { email, phone },
+      client: { email, phone: parsedPhone.waPhone },
       token,
     });
   } catch (err) {

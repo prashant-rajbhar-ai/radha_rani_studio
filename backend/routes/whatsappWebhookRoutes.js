@@ -2,6 +2,7 @@ const express = require('express');
 const axios = require('axios');
 const Booking = require('../models/bookingModel');
 const Package = require('../models/packageModel');
+const { expireTemporaryHolds } = require('../utils/bookingService');
 
 const router = express.Router();
 
@@ -79,45 +80,39 @@ function getIstTodayKey() {
   }).format(new Date());
 }
 
-function parseUserEventDate(text) {
-  let yyyy;
-  let mm;
-  let dd;
+/**
+ * Extracts one or more valid dates (DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD, YYYY/MM/DD)
+ * from a WhatsApp message, deduplicated and sorted chronologically (up to 7 dates).
+ */
+function parseUserEventDates(text) {
+  const input = String(text || '');
+  const found = new Set();
 
-  // Matches DD-MM-YYYY or DD/MM/YYYY
-  const dmyMatch = String(text || '').match(
-    /\b(\d{2})[-/](\d{2})[-/](\d{4})\b/,
-  );
-  if (dmyMatch) {
-    [, dd, mm, yyyy] = dmyMatch;
-  } else {
-    // Matches YYYY-MM-DD or YYYY/MM/DD
-    const ymdMatch = String(text || '').match(
-      /\b(\d{4})[-/](\d{2})[-/](\d{2})\b/,
-    );
-    if (ymdMatch) {
-      [, yyyy, mm, dd] = ymdMatch;
+  const validateAndAdd = (yyyy, mm, dd) => {
+    const yearNum = Number(yyyy);
+    const monthNum = Number(mm);
+    const dayNum = Number(dd);
+    if (monthNum < 1 || monthNum > 12 || dayNum < 1 || dayNum > 31) return;
+
+    const checkDate = new Date(Date.UTC(yearNum, monthNum - 1, dayNum));
+    if (
+      checkDate.getUTCFullYear() !== yearNum ||
+      checkDate.getUTCMonth() !== monthNum - 1 ||
+      checkDate.getUTCDate() !== dayNum
+    ) {
+      return;
     }
+    found.add(`${yyyy}-${mm}-${dd}`);
+  };
+
+  for (const match of input.matchAll(/\b(\d{2})[-/](\d{2})[-/](\d{4})\b/g)) {
+    validateAndAdd(match[3], match[2], match[1]);
+  }
+  for (const match of input.matchAll(/\b(\d{4})[-/](\d{2})[-/](\d{2})\b/g)) {
+    validateAndAdd(match[1], match[2], match[3]);
   }
 
-  if (!yyyy || !mm || !dd) return null;
-
-  const yearNum = Number(yyyy);
-  const monthNum = Number(mm);
-  const dayNum = Number(dd);
-
-  if (monthNum < 1 || monthNum > 12 || dayNum < 1 || dayNum > 31) return null;
-
-  const checkDate = new Date(Date.UTC(yearNum, monthNum - 1, dayNum));
-  if (
-    checkDate.getUTCFullYear() !== yearNum ||
-    checkDate.getUTCMonth() !== monthNum - 1 ||
-    checkDate.getUTCDate() !== dayNum
-  ) {
-    return null;
-  }
-
-  return `${yyyy}-${mm}-${dd}`;
+  return Array.from(found).sort().slice(0, 7);
 }
 
 function formatDisplayDate(dateKey) {
@@ -137,39 +132,65 @@ function formatDmyFromDateKey(dateKey) {
   return `${dd}-${mm}-${yyyy}`;
 }
 
-function buildBookingUrl(dateKey) {
+function buildBookingUrl(dateKeysInput) {
   const baseUrl = 'https://radharanistudio.in/';
-  if (!dateKey) {
+  const dateKeys = (
+    Array.isArray(dateKeysInput)
+      ? dateKeysInput
+      : dateKeysInput
+        ? [dateKeysInput]
+        : []
+  ).filter(Boolean);
+
+  if (!dateKeys.length) {
     return `${baseUrl}#tariffs`;
   }
+
   const params = new URLSearchParams({
-    date: dateKey,
-    eventDate: formatDmyFromDateKey(dateKey),
+    date: dateKeys[0],
+    eventDate: formatDmyFromDateKey(dateKeys[0]),
   });
+  if (dateKeys.length > 1) {
+    params.set('dates', dateKeys.join(','));
+  }
   return `${baseUrl}?${params.toString()}#tariffs`;
 }
 
 async function isDateAvailable(dateKey) {
-  const dayStart = new Date(`${dateKey}T00:00:00+05:30`);
+  await expireTemporaryHolds();
+  const now = new Date();
+  const dayStart = new Date(`${dateKey}T00:00:00.000Z`);
   const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
 
   const existingBooking = await Booking.findOne({
     paymentStatus: { $nin: ['failed', 'cancelled'] },
-    $or: [
-      { eventDateKey: dateKey },
-      { eventDate: { $gte: dayStart, $lt: dayEnd } },
+    $and: [
+      {
+        $or: [
+          { reservationExpiresAt: { $exists: false } },
+          { reservationExpiresAt: null },
+          { reservationExpiresAt: { $gt: now } },
+        ],
+      },
+      {
+        $or: [
+          { eventDateKeys: dateKey },
+          { eventDateKey: dateKey },
+          { eventDate: { $gte: dayStart, $lt: dayEnd } },
+        ],
+      },
     ],
-  }).select('_id eventDateKey paymentStatus');
+  }).select('_id eventDateKey eventDateKeys paymentStatus');
 
   return !existingBooking;
 }
 
 async function sendPackagesReply(from) {
   let packageLines = [
-    '🎉 *Small Events* — Starting at ₹2,000',
-    '📸 *Basic Package* — Starting at ₹10,000',
-    '🌸 *Standard Package* — Starting at ₹25,000',
-    '👑 *Premium Package* — Custom wedding & cinema coverage',
+    '🎉 *Small Events* — Starting at ₹2,000 (1 Day)',
+    '📸 *Basic Package* — Starting at ₹10,000 (1 Day)',
+    '🌸 *Standard Package* — Starting at ₹25,000 (Up to 3 Days)',
+    '👑 *Premium Package* — Starting at ₹30,000 (Up to 4 Days)',
   ];
 
   try {
@@ -195,7 +216,7 @@ async function sendPackagesReply(from) {
       '',
       ...packageLines,
       '',
-      'View full details & book online: https://radharanistudio.in',
+      'Multi-day wedding functions (Haldi, Mehndi, Tilak & Wedding) can be reserved together online: https://radharanistudio.in',
     ].join('\n'),
     [
       { id: 'BTN_AVAILABILITY', title: 'Check Availability' },
@@ -260,17 +281,19 @@ router.post('/', async (req, res) => {
       .trim()
       .toLowerCase();
 
-    const parsedDateKey = parseUserEventDate(textBody);
+    const parsedDateKeys = parseUserEventDates(textBody);
     const session = chatSessions.get(from) || {};
 
-    // 1. Check live date availability whenever the customer sends a date (e.g., 12-01-2027)
-    if (parsedDateKey) {
-      const displayDate = formatDisplayDate(parsedDateKey);
+    // 1. Check live date availability whenever the customer sends 1 or more dates
+    if (parsedDateKeys.length > 0) {
+      const todayKey = getIstTodayKey();
+      const pastDates = parsedDateKeys.filter(k => k < todayKey);
+      const upcomingDates = parsedDateKeys.filter(k => k >= todayKey);
 
-      if (parsedDateKey < getIstTodayKey()) {
+      if (upcomingDates.length === 0) {
         await sendInteractiveButtons(
           from,
-          `⚠️ *${displayDate}* is in the past. Please send an upcoming event date in *DD-MM-YYYY* format (for example: *12-01-2027*).`,
+          `⚠️ *${formatDisplayDate(pastDates[0])}* is in the past. Please send upcoming event date(s) in *DD-MM-YYYY* format (for example: *12-01-2027*).`,
           [
             { id: 'BTN_PACKAGES', title: 'Explore Packages' },
             { id: 'BTN_TEAM', title: 'Talk to Our Team' },
@@ -279,21 +302,80 @@ router.post('/', async (req, res) => {
         return;
       }
 
-      const available = await isDateAvailable(parsedDateKey);
+      const checks = await Promise.all(
+        upcomingDates.map(async key => ({
+          key,
+          display: formatDisplayDate(key),
+          available: await isDateAvailable(key),
+        })),
+      );
 
-      if (available) {
+      const availableKeys = checks.filter(c => c.available).map(c => c.key);
+
+      if (checks.length === 1) {
+        const only = checks[0];
+        if (only.available) {
+          chatSessions.set(from, {
+            ...session,
+            selectedDateKeys: [only.key],
+            awaitingDate: false,
+          });
+
+          await sendInteractiveButtons(
+            from,
+            [
+              `✅ *Good news! ${only.display}* is *available* at *Radha Rani Studio*.`,
+              '',
+              `Reserve this date directly here:\n${buildBookingUrl([only.key])}`,
+            ].join('\n'),
+            [
+              { id: 'BTN_BOOK_NOW', title: 'Book a Date' },
+              { id: 'BTN_PACKAGES', title: 'Explore Packages' },
+              { id: 'BTN_TEAM', title: 'Talk to Our Team' },
+            ],
+          );
+        } else {
+          chatSessions.set(from, { ...session, awaitingDate: true });
+
+          await sendInteractiveButtons(
+            from,
+            [
+              `⚠️ *${only.display}* is already *booked or reserved*.`,
+              '',
+              'Reply with another date in *DD-MM-YYYY* format to check availability, or tap below:',
+            ].join('\n'),
+            [
+              { id: 'BTN_AVAILABILITY', title: 'Check Availability' },
+              { id: 'BTN_PACKAGES', title: 'Explore Packages' },
+              { id: 'BTN_TEAM', title: 'Talk to Our Team' },
+            ],
+          );
+        }
+        return;
+      }
+
+      // Multi-date availability summary
+      const statusLines = checks.map(c =>
+        c.available
+          ? `✅ *${c.display}* — Available`
+          : `⚠️ *${c.display}* — Already Booked`,
+      );
+
+      if (availableKeys.length > 0) {
         chatSessions.set(from, {
           ...session,
-          selectedDateKey: parsedDateKey,
+          selectedDateKeys: availableKeys,
           awaitingDate: false,
         });
 
         await sendInteractiveButtons(
           from,
           [
-            `✅ *Good news! ${displayDate}* is *available* at *Radha Rani Studio*.`,
+            '📅 *Wedding Date Availability Check*',
             '',
-            `Reserve this date directly here:\n${buildBookingUrl(parsedDateKey)}`,
+            ...statusLines,
+            '',
+            `Reserve your available date${availableKeys.length > 1 ? 's' : ''} online here:\n${buildBookingUrl(availableKeys)}`,
           ].join('\n'),
           [
             { id: 'BTN_BOOK_NOW', title: 'Book a Date' },
@@ -303,13 +385,14 @@ router.post('/', async (req, res) => {
         );
       } else {
         chatSessions.set(from, { ...session, awaitingDate: true });
-
         await sendInteractiveButtons(
           from,
           [
-            `⚠️ *${displayDate}* is already *booked or reserved*.`,
+            '📅 *Wedding Date Availability Check*',
             '',
-            'Reply with another date in *DD-MM-YYYY* format to check availability, or tap below:',
+            ...statusLines,
+            '',
+            'Reply with alternative dates in *DD-MM-YYYY* format to check again.',
           ].join('\n'),
           [
             { id: 'BTN_AVAILABILITY', title: 'Check Availability' },
@@ -344,7 +427,7 @@ router.post('/', async (req, res) => {
       chatSessions.set(from, { ...session, awaitingDate: true });
       await sendTextMessage(
         from,
-        '📅 Please reply with your *event date* in *DD-MM-YYYY* format (for example: *12-01-2027*) so I can check live availability in our calendar.',
+        '📅 Please reply with your *event date(s)* in *DD-MM-YYYY* format (for example: *12-01-2027* or *10-01-2027, 11-01-2027, 12-01-2027*) so I can check live availability in our calendar.',
       );
       return;
     }
@@ -356,17 +439,20 @@ router.post('/', async (req, res) => {
       incoming.includes('book now') ||
       incoming.includes('booking')
     ) {
-      const dateNote = session.selectedDateKey
-        ? ` for *${formatDisplayDate(session.selectedDateKey)}*`
+      const savedKeys = Array.isArray(session.selectedDateKeys)
+        ? session.selectedDateKeys
+        : [];
+      const dateNote = savedKeys.length
+        ? ` for *${savedKeys.map(formatDisplayDate).join(', ')}*`
         : '';
-      const bookingUrl = buildBookingUrl(session.selectedDateKey);
+      const bookingUrl = buildBookingUrl(savedKeys);
 
       await sendInteractiveButtons(
         from,
         [
           `✨ Ready to lock in your event${dateNote}?`,
           '',
-          'Complete your package & venue details on *Radha Rani Studio* to confirm your date with an instant WhatsApp receipt:',
+          'Complete your package & venue details on *Radha Rani Studio* to confirm your dates with an instant WhatsApp receipt:',
           bookingUrl,
         ].join('\n'),
         [
@@ -388,7 +474,7 @@ router.post('/', async (req, res) => {
       chatSessions.set(from, { ...session, awaitingDate: false });
       await sendTextMessage(
         from,
-        '🙋‍♂️ Our team at *Radha Rani Studio* is happy to assist you! Share your event date, venue/district, and requirements right here, or visit https://radharanistudio.in',
+        '🙋‍♂️ Our team at *Radha Rani Studio* is happy to assist you! Share your event dates, venue/district, and requirements right here, or visit https://radharanistudio.in',
       );
       return;
     }
@@ -397,7 +483,7 @@ router.post('/', async (req, res) => {
     if (session.awaitingDate) {
       await sendTextMessage(
         from,
-        '⚠️ Please enter a valid date in *DD-MM-YYYY* format (for example: *12-01-2027*), or type *Hi* to return to the main menu.',
+        '⚠️ Please enter valid date(s) in *DD-MM-YYYY* format (for example: *12-01-2027* or *10-01-2027, 11-01-2027*), or type *Hi* to return to the main menu.',
       );
       return;
     }

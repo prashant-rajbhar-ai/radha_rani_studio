@@ -124,6 +124,44 @@ function formatShortReceiptCode(rawId) {
   return `RRS-${clean.slice(-8)}`;
 }
 
+function buildScheduleDisplayLines(booking) {
+  if (
+    Array.isArray(booking.eventSchedule) &&
+    booking.eventSchedule.length > 1
+  ) {
+    return booking.eventSchedule.map(item => {
+      const dateStr = formatShortDate(item.date || item.dateKey);
+      const label = String(item.eventLabel || '').trim();
+      const showLabel =
+        label && !/^event day$/i.test(label) && !/^day \d+$/i.test(label);
+      return showLabel ? `${dateStr} (${label})` : dateStr;
+    });
+  }
+
+  if (
+    Array.isArray(booking.eventDateKeys) &&
+    booking.eventDateKeys.length > 1
+  ) {
+    return booking.eventDateKeys.map(key =>
+      formatShortDate(`${key}T00:00:00.000Z`),
+    );
+  }
+
+  if (
+    Array.isArray(booking.eventSchedule) &&
+    booking.eventSchedule.length === 1
+  ) {
+    const only = booking.eventSchedule[0];
+    const dateStr = formatDate(only.date || only.dateKey || booking.eventDate);
+    const label = String(only.eventLabel || '').trim();
+    const showLabel =
+      label && !/^event day$/i.test(label) && !/^day 1$/i.test(label);
+    return [showLabel ? `${dateStr} (${label})` : dateStr];
+  }
+
+  return [formatDate(booking.eventDate)];
+}
+
 function buildCleanVenue(location, fallbackVenue) {
   const rawParts = [
     location.venueName,
@@ -378,6 +416,16 @@ function buildPdf(booking) {
   const pkg = booking.package || {};
   const total = Number(booking.price || 0);
   const travelCharge = Number(booking.travelCharge || 0);
+  const extraDaysCount = Number(booking.extraDaysCount || 0);
+  const extraDayRate = Number(booking.extraDayRate || 0);
+  const extraDaysCharge = Number(booking.extraDaysCharge || 0);
+  const totalDays =
+    Array.isArray(booking.eventDateKeys) && booking.eventDateKeys.length > 0
+      ? booking.eventDateKeys.length
+      : Array.isArray(booking.eventSchedule) && booking.eventSchedule.length > 0
+        ? booking.eventSchedule.length
+        : 1;
+
   const hasTravelDistance =
     booking.travelDistanceKm !== undefined &&
     booking.travelDistanceKm !== null &&
@@ -388,7 +436,7 @@ function buildPdf(booking) {
   const basePackagePrice =
     booking.basePackagePrice !== undefined && booking.basePackagePrice !== null
       ? Number(booking.basePackagePrice)
-      : Math.max(total - travelCharge, 0);
+      : Math.max(total - travelCharge - extraDaysCharge, 0);
 
   const amountPaid =
     booking.amountPaid !== undefined && booking.amountPaid !== null
@@ -812,7 +860,14 @@ function buildPdf(booking) {
   const clientEmail = client.email || 'Not provided';
   const clientPhone = client.phoneNumber || 'Not provided';
   const packageName = pkg.name || booking.packageName || 'Photography Package';
-  const eventDateText = formatDate(booking.eventDate);
+
+  const rawDateLines = buildScheduleDisplayLines(booking);
+  const eventDateLines = [];
+  rawDateLines.forEach(entry => {
+    wrapTextByWidth(entry, innerCardW - 38, 8.2, 'F2').forEach(line => {
+      eventDateLines.push(line);
+    });
+  });
 
   const clientNameLines = wrapTextByWidth(clientName, innerCardW, 10.2, 'F2');
   const clientEmailLines = wrapTextByWidth(
@@ -838,9 +893,15 @@ function buildPdf(booking) {
     clientEmailLines.length * 11 +
     15 +
     clientIdLines.length * 10 +
-    12;
+    14;
   const rightCardContentH =
-    26 + pkgNameLines.length * 13 + 8 + 15 + venueLines.length * 11 + 12;
+    26 +
+    pkgNameLines.length * 13 +
+    8 +
+    eventDateLines.length * 11 +
+    5 +
+    venueLines.length * 11 +
+    14;
   const cardH = Math.max(leftCardContentH, rightCardContentH, 104);
 
   ensureSpace(cardH + 14);
@@ -946,9 +1007,25 @@ function buildPdf(booking) {
   });
   ry += 4;
 
-  addText('Date:', rightCardX + cardPad, ry, 8.1, 'F2', COLORS.muted);
-  addText(eventDateText, rightCardX + cardPad + 36, ry, 8.5, 'F2', COLORS.ink);
-  ry += 15;
+  addText(
+    totalDays > 1 ? 'Dates:' : 'Date:',
+    rightCardX + cardPad,
+    ry,
+    8.1,
+    'F2',
+    COLORS.muted,
+  );
+  eventDateLines.forEach((line, idx) => {
+    addText(
+      line,
+      rightCardX + cardPad + 36,
+      ry + idx * 11,
+      8.2,
+      'F2',
+      COLORS.ink,
+    );
+  });
+  ry += eventDateLines.length * 11 + 5;
 
   addText('Venue:', rightCardX + cardPad, ry, 8.1, 'F2', COLORS.muted);
   venueLines.forEach((line, idx) => {
@@ -968,40 +1045,54 @@ function buildPdf(booking) {
   addSectionHeader('Payment Summary');
 
   const ledgerRows = [];
-  if (travelCharge > 0) {
-    const travelNote = hasTravelDistance
-      ? `Travel Cost (${travelDistanceKm} km one-way)`
-      : 'Travel Cost';
+  const hasItemizedExtras =
+    extraDaysCharge > 0 || travelCharge > 0 || hasTravelDistance;
+
+  if (hasItemizedExtras) {
+    const daysSuffix =
+      totalDays > 1
+        ? ` (${booking.includedDays || totalDays} day${(booking.includedDays || totalDays) > 1 ? 's' : ''} incl.)`
+        : '';
     ledgerRows.push({
-      label: `Base Package - ${packageName}`,
+      label: `Base Package - ${packageName}${daysSuffix}`,
       amount: basePackagePrice,
     });
-    ledgerRows.push({
-      label: travelNote,
-      amount: travelCharge,
-    });
-    ledgerRows.push({
-      label: 'Total Booking Price',
-      amount: total,
-      bold: true,
-    });
-  } else if (hasTravelDistance) {
-    ledgerRows.push({
-      label: `Base Package - ${packageName}`,
-      amount: basePackagePrice,
-    });
-    ledgerRows.push({
-      label: `Travel Cost (Free within 25 km; ${travelDistanceKm} km one-way)`,
-      amount: 0,
-    });
+
+    if (extraDaysCharge > 0) {
+      const rateNote =
+        extraDayRate > 0
+          ? ` x Rs. ${formatAmountNumber(extraDayRate).replace(/\.00$/, '')}`
+          : '';
+      ledgerRows.push({
+        label: `Additional Coverage (${extraDaysCount} extra day${extraDaysCount > 1 ? 's' : ''}${rateNote})`,
+        amount: extraDaysCharge,
+      });
+    }
+
+    if (travelCharge > 0) {
+      const travelNote = hasTravelDistance
+        ? `Travel Cost (${travelDistanceKm} km one-way)`
+        : 'Travel Cost';
+      ledgerRows.push({
+        label: travelNote,
+        amount: travelCharge,
+      });
+    } else if (hasTravelDistance) {
+      ledgerRows.push({
+        label: `Travel Cost (Free within 25 km; ${travelDistanceKm} km one-way)`,
+        amount: 0,
+      });
+    }
+
     ledgerRows.push({
       label: 'Total Booking Price',
       amount: total,
       bold: true,
     });
   } else {
+    const daysNote = totalDays > 1 ? ` (${totalDays} Days)` : '';
     ledgerRows.push({
-      label: `Photography Package - ${packageName}`,
+      label: `Photography Package - ${packageName}${daysNote}`,
       amount: total,
     });
   }

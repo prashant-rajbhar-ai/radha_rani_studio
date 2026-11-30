@@ -195,7 +195,7 @@
               Every couple has a story. We turn yours into a cinematic
               experience you'll cherish forever.
             </p>
-            <a href="#"><button class="btn">View Gallery</button></a>
+            <a href="#portfolio"><button class="btn">View Gallery</button></a>
           </div>
         </div>
 
@@ -210,8 +210,8 @@
           <div class="text-content">
             <h1>Professional Photography</h1>
             <p>
-              Preserving raw emotions, laughter, and timelss connection. Every
-              simle, a treasured memory for your unique love story.
+              Preserving raw emotions, laughter, and timeless connection. Every
+              smile, a treasured memory for your unique love story.
             </p>
             <a href="#portfolio"><button class="btn">View Portfolio</button></a>
           </div>
@@ -231,7 +231,7 @@
               Your wedding isn’t just an event — it’s a story. We film it like a
               timeless masterpiece.
             </p>
-            <a href="#"><button class="btn">Watch films</button></a>
+            <a href="#videos"><button class="btn">Watch films</button></a>
           </div>
         </div>
 
@@ -251,7 +251,7 @@
               See your story from above — breathtaking angles that turn moments
               into cinematic magic.
             </p>
-            <a href="#"><button class="btn">Watch Films</button></a>
+            <a href="#videos"><button class="btn">Watch Films</button></a>
           </div>
         </div>
 
@@ -353,7 +353,9 @@
               <input type="checkbox" id="remember-me" />
               <span>Remember me</span>
             </label>
-            <a href="#" class="forgot-password">Forgot password?</a>
+            <a href="#" class="forgot-password" id="show-forgot-password"
+              >Forgot password?</a
+            >
           </div>
 
           <button type="submit" class="brown-button sign-in-btn">
@@ -427,7 +429,7 @@
               id="register-phone"
               autocomplete="tel-national"
               inputmode="numeric"
-              pattern="(?:\+91 ?)?[6-9][0-9]{4} ?[0-9]{5}"
+              pattern="(?:\+91[\s-]?)?[6-9][0-9]{4}[\s-]?[0-9]{5}"
               minlength="10"
               maxlength="16"
               placeholder="98765 43210"
@@ -517,6 +519,106 @@
           <p class="auth-switch-row">
             Already have an account?
             <a href="#" id="show-login">Login here</a>
+          </p>
+        </form>
+        <!-- FORGOT PASSWORD FORM -->
+        <form id="forgot-password-form" class="hidden">
+          <p class="auth-eyebrow">RADHA RANI STUDIO</p>
+          <h2>Reset Password</h2>
+          <p class="auth-subtitle">
+            Enter your registered email to receive a 6-digit reset code
+          </p>
+          <p
+            class="auth-feedback"
+            id="forgot-feedback"
+            role="status"
+            aria-live="polite"
+          ></p>
+
+          <label for="forgot-email">Registered Email Address</label>
+          <div class="otp-input-group">
+            <input
+              type="email"
+              name="email"
+              id="forgot-email"
+              autocomplete="email"
+              placeholder="you@example.com"
+              required
+            />
+            <button type="button" class="otp-send-btn" id="send-forgot-otp">
+              Send Code
+            </button>
+          </div>
+
+          <div class="forgot-reset-fields hidden" id="forgot-reset-fields">
+            <label for="forgot-otp">6-Digit Verification Code</label>
+            <div class="otp-verify-row">
+              <input
+                type="text"
+                id="forgot-otp"
+                inputmode="numeric"
+                maxlength="6"
+                pattern="\d{6}"
+                placeholder="6-digit Code"
+                aria-label="Password reset code"
+              />
+              <span class="otp-row-hint">Valid for 10 minutes</span>
+            </div>
+
+            <label for="forgot-password-new">New Password</label>
+            <div class="password-input-wrapper">
+              <input
+                type="password"
+                name="password"
+                id="forgot-password-new"
+                autocomplete="new-password"
+                minlength="8"
+                placeholder="Minimum 8 characters"
+              />
+              <button
+                type="button"
+                class="toggle-password"
+                data-target="forgot-password-new"
+                aria-label="Show new password"
+                aria-pressed="false"
+              >
+                <i class="fa-regular fa-eye" aria-hidden="true"></i>
+              </button>
+            </div>
+
+            <label for="forgot-password-confirm">Confirm New Password</label>
+            <div class="password-input-wrapper">
+              <input
+                type="password"
+                name="passwordConfirm"
+                id="forgot-password-confirm"
+                autocomplete="new-password"
+                minlength="8"
+                placeholder="Re-enter your new password"
+              />
+              <button
+                type="button"
+                class="toggle-password"
+                data-target="forgot-password-confirm"
+                aria-label="Show confirm password"
+                aria-pressed="false"
+              >
+                <i class="fa-regular fa-eye" aria-hidden="true"></i>
+              </button>
+            </div>
+
+            <p
+              id="forgot-password-match-message"
+              class="password-match-message"
+              aria-live="polite"
+            ></p>
+
+            <button type="submit" class="brown-button">RESET PASSWORD</button>
+          </div>
+
+          <p class="auth-switch-row">
+            Remembered your password?
+            <a href="#" id="back-to-login">Back to Login</a>
           </p>
         </form>
       </div>
@@ -682,7 +784,7 @@
 
     <!-- HTLM Code for the video section -->
 
-    <section class="section-video section">
+    <section class="section-video section" id="videos">
       <div class="video video-1">
         <video
           class="lazy-video"
@@ -725,7 +827,7 @@
           were very satisfied!
         </p>
         <div class="btn">
-          <a href="#">
+          <a href="#videos">
             <button class="brown-button">
               View Gallery <i class="fa-solid fa-chevron-right"></i>
             </button>
@@ -792,11 +894,10 @@
           <picture>
             <!-- <source srcset="images/profile-image1.webp" type="image/webp"> -->
             <img
-              class="overlap-image"
+              class="overlap-image lazy-img"
               src="images/profile-image1-lazy.jpg"
               data-src="images/profile-image1.png"
               alt="Owner profile image"
-              class="lazy-img"
           /></picture>
 
           <picture>

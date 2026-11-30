@@ -38,10 +38,10 @@ const btnsOpenModal = document.querySelectorAll(".show-modal");
 
 const openModal = function (e) {
   if (e) e.preventDefault();
+  if (typeof switchAuthForm === "function") switchAuthForm("login");
   modal.classList.remove("hidden");
   overlay.classList.remove("hidden");
   body.classList.add("no-scroll");
-  console.log("welcome");
 };
 
 const closeModal = function () {
@@ -205,7 +205,7 @@ const revealSection = function (entries, observer) {
 const sectionObserver = new IntersectionObserver(revealSection, {
   root: null,
   threshold: 0,
-  rootMargin: "-50px",
+  rootMargin: "0px",
 });
 
 allSection.forEach(function (section) {
@@ -249,8 +249,17 @@ const createSlider = function (
   effect = "slide",
 ) {
   const container = document.querySelector(containerSelector);
+  if (!container) return;
+
+  if (container._sliderController) {
+    container._sliderController.abort();
+  }
+  const controller = new AbortController();
+  const { signal } = controller;
+  container._sliderController = controller;
 
   const slides = container.querySelectorAll(slideSelector);
+  if (!slides.length) return;
   const btnLeft = container.querySelector(".fa-chevron-left");
   const btnRight = container.querySelector(".fa-chevron-right");
   const dotContainer = container.querySelector(".dots");
@@ -259,32 +268,31 @@ const createSlider = function (
   const maxSlide = slides.length;
 
   const createDots = function () {
+    if (!dotContainer) return;
+    dotContainer.innerHTML = "";
     slides.forEach((_, i) => {
       dotContainer.insertAdjacentHTML(
         "beforeend",
-        `<button class="dots__dot" data-slide="${i}"></button>`,
+        `<button type="button" class="dots__dot" data-slide="${i}"></button>`,
       );
     });
   };
 
   const activateDot = function (slide) {
+    if (!dotContainer) return;
     dotContainer
       .querySelectorAll(".dots__dot")
       .forEach((dot) => dot.classList.remove("dots__dot--active"));
 
-    if (dotContainer.querySelector(`.dots__dot[data-slide="${slide}"]`)) {
-      dotContainer
-        .querySelector(`.dots__dot[data-slide="${slide}"]`)
-        .classList.add("dots__dot--active");
-    }
+    const activeDot = dotContainer.querySelector(
+      `.dots__dot[data-slide="${slide}"]`,
+    );
+    if (activeDot) activeDot.classList.add("dots__dot--active");
   };
 
-  // NEW: Function to handle the active class on the slides themselves
   const activateSlide = function (slide) {
     slides.forEach((s) => s.classList.remove("active"));
-    if (slides[slide]) {
-      slides[slide].classList.add("active");
-    }
+    if (slides[slide]) slides[slide].classList.add("active");
   };
 
   const goToSlide = function (slide) {
@@ -301,62 +309,60 @@ const createSlider = function (
     curSlide = (curSlide + 1) % maxSlide;
     goToSlide(curSlide);
     activateDot(curSlide);
-    activateSlide(curSlide); // Update slide class
+    activateSlide(curSlide);
   };
 
   const prevSlide = function () {
     curSlide = (curSlide - 1 + maxSlide) % maxSlide;
     goToSlide(curSlide);
     activateDot(curSlide);
-    activateSlide(curSlide); // Update slide class
+    activateSlide(curSlide);
   };
 
-  const init = function () {
-    goToSlide(0);
-    createDots();
-    activateDot(0);
-    activateSlide(0); // Set initial active slide
-  };
+  goToSlide(0);
+  createDots();
+  activateDot(0);
+  activateSlide(0);
 
-  init();
-
-  if (btnRight) btnRight.addEventListener("click", nextSlide);
-  if (btnLeft) btnLeft.addEventListener("click", prevSlide);
+  if (btnRight) btnRight.addEventListener("click", nextSlide, { signal });
+  if (btnLeft) btnLeft.addEventListener("click", prevSlide, { signal });
 
   if (dotContainer) {
-    dotContainer.addEventListener("click", function (e) {
-      if (e.target.classList.contains("dots__dot")) {
-        curSlide = Number(e.target.dataset.slide);
-        goToSlide(curSlide);
-        activateDot(curSlide);
-        activateSlide(curSlide); // Update slide class
-      }
-    });
+    dotContainer.addEventListener(
+      "click",
+      function (e) {
+        if (e.target.classList.contains("dots__dot")) {
+          curSlide = Number(e.target.dataset.slide);
+          goToSlide(curSlide);
+          activateDot(curSlide);
+          activateSlide(curSlide);
+        }
+      },
+      { signal },
+    );
   }
 
-  // Touch Event Variables for Swipe Support
   let startX = 0;
   let endX = 0;
 
-  // Use clientX for better accuracy within the viewport
   container.addEventListener(
     "touchstart",
     (e) => {
       startX = e.touches[0].clientX;
     },
-    { passive: true },
+    { passive: true, signal },
   );
 
-  container.addEventListener("touchend", (e) => {
-    endX = e.changedTouches[0].clientX;
-    handleSwipe();
-  });
-
-  const handleSwipe = function () {
-    const threshold = 50; // Minimum pixel distance to trigger a swipe
-    if (startX - endX > threshold) nextSlide(); // Swiped Left -> Next
-    if (endX - startX > threshold) prevSlide(); // Swiped Right -> Previous
-  };
+  container.addEventListener(
+    "touchend",
+    (e) => {
+      endX = e.changedTouches[0].clientX;
+      const threshold = 50;
+      if (startX - endX > threshold) nextSlide();
+      if (endX - startX > threshold) prevSlide();
+    },
+    { signal },
+  );
 };
 
 // Initialize Hero slider
@@ -668,9 +674,25 @@ function closeAccountMenu() {
 
 renderAccountNavigation();
 
-const switchAuthForm = (showRegister) => {
-  loginForm.classList.toggle("hidden", showRegister);
-  registerForm.classList.toggle("hidden", !showRegister);
+const forgotPasswordForm = document.getElementById("forgot-password-form");
+const showForgotPasswordLink = document.getElementById("show-forgot-password");
+const backToLoginLink = document.getElementById("back-to-login");
+const forgotFeedback = document.getElementById("forgot-feedback");
+const sendForgotOtpBtn = document.getElementById("send-forgot-otp");
+const forgotResetFields = document.getElementById("forgot-reset-fields");
+const forgotOtpInput = document.getElementById("forgot-otp");
+
+const switchAuthForm = (target) => {
+  const mode =
+    target === true
+      ? "register"
+      : target === false
+        ? "login"
+        : String(target || "login");
+
+  loginForm?.classList.toggle("hidden", mode !== "login");
+  registerForm?.classList.toggle("hidden", mode !== "register");
+  forgotPasswordForm?.classList.toggle("hidden", mode !== "forgot");
   clearAuthFeedback();
 };
 
@@ -682,17 +704,67 @@ function setAuthFeedback(element, message, type = "error") {
   element.classList.toggle("is-visible", Boolean(message));
 }
 
+function showDuplicateAccountActions(prefillEmail = "") {
+  if (!registerFeedback) return;
+  let actionRow = document.getElementById("duplicate-account-actions");
+  if (!actionRow) {
+    actionRow = document.createElement("div");
+    actionRow.id = "duplicate-account-actions";
+    actionRow.className = "inline-auth-actions";
+
+    const loginAction = document.createElement("button");
+    loginAction.type = "button";
+    loginAction.className = "inline-login-action";
+    loginAction.textContent = "Go to Login";
+    loginAction.addEventListener("click", () => {
+      const targetEmail = actionRow.dataset.email || "";
+      switchAuthForm("login");
+      const loginEmailInput = document.getElementById("email");
+      if (loginEmailInput && targetEmail) loginEmailInput.value = targetEmail;
+      loginEmailInput?.focus();
+    });
+
+    const forgotAction = document.createElement("button");
+    forgotAction.type = "button";
+    forgotAction.className = "inline-login-action";
+    forgotAction.textContent = "Forgot Password?";
+    forgotAction.addEventListener("click", () => {
+      const targetEmail = actionRow.dataset.email || "";
+      switchAuthForm("forgot");
+      const forgotEmailInput = document.getElementById("forgot-email");
+      if (forgotEmailInput && targetEmail) forgotEmailInput.value = targetEmail;
+      forgotEmailInput?.focus();
+    });
+
+    actionRow.append(loginAction, forgotAction);
+    registerFeedback.insertAdjacentElement("afterend", actionRow);
+  }
+
+  actionRow.dataset.email = prefillEmail || "";
+  actionRow.classList.add("is-visible");
+}
+
 function clearAuthFeedback() {
   setAuthFeedback(loginFeedback, "");
   setAuthFeedback(registerFeedback, "");
-  const duplicateEmailAction = document.getElementById(
-    "duplicate-email-login-action",
-  );
-  if (duplicateEmailAction) duplicateEmailAction.classList.remove("is-visible");
+  setAuthFeedback(forgotFeedback, "");
+  const duplicateActions = document.getElementById("duplicate-account-actions");
+  if (duplicateActions) duplicateActions.classList.remove("is-visible");
   const passwordMessage = document.getElementById("password-match-message");
   if (passwordMessage) {
     passwordMessage.textContent = "";
-    passwordMessage.classList.remove("is-error", "is-success");
+    passwordMessage.classList.remove("is-error", "is-success", "is-visible");
+  }
+  const forgotPasswordMessage = document.getElementById(
+    "forgot-password-match-message",
+  );
+  if (forgotPasswordMessage) {
+    forgotPasswordMessage.textContent = "";
+    forgotPasswordMessage.classList.remove(
+      "is-error",
+      "is-success",
+      "is-visible",
+    );
   }
 }
 
@@ -715,14 +787,31 @@ function closeAuthSuccess() {
   }
 }
 
-showRegisterLink.addEventListener("click", (e) => {
+showRegisterLink?.addEventListener("click", (e) => {
   e.preventDefault();
-  switchAuthForm(true);
+  switchAuthForm("register");
 });
 
-showLoginLink.addEventListener("click", (e) => {
+showLoginLink?.addEventListener("click", (e) => {
   e.preventDefault();
-  switchAuthForm(false);
+  switchAuthForm("login");
+});
+
+showForgotPasswordLink?.addEventListener("click", (e) => {
+  e.preventDefault();
+  const typedLoginEmail = document.getElementById("email")?.value.trim() || "";
+  switchAuthForm("forgot");
+  const forgotEmailInput = document.getElementById("forgot-email");
+  if (forgotEmailInput && typedLoginEmail && !forgotEmailInput.value) {
+    forgotEmailInput.value = typedLoginEmail;
+  }
+  forgotEmailInput?.focus();
+});
+
+backToLoginLink?.addEventListener("click", (e) => {
+  e.preventDefault();
+  switchAuthForm("login");
+  document.getElementById("email")?.focus();
 });
 
 authSuccessClose?.addEventListener("click", closeAuthSuccess);
@@ -776,7 +865,7 @@ function startOtpCooldown(button, seconds = 30) {
 }
 
 sendRegisterEmailOtpBtn?.addEventListener("click", async () => {
-  setAuthFeedback(registerFeedback, "");
+  clearAuthFeedback();
   const email = document.getElementById("register-email").value.trim();
 
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -799,9 +888,18 @@ sendRegisterEmailOtpBtn?.addEventListener("click", async () => {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(
-        data.error || data.message || "Failed to send email OTP.",
-      );
+      const msg = data.error || data.message || "Failed to send email OTP.";
+      if (
+        response.status === 409 ||
+        /already exists|already registered/i.test(msg)
+      ) {
+        setAuthFeedback(registerFeedback, msg, "error");
+        showDuplicateAccountActions(email);
+        sendRegisterEmailOtpBtn.disabled = false;
+        sendRegisterEmailOtpBtn.textContent = "Send OTP";
+        return;
+      }
+      throw new Error(msg);
     }
 
     registerEmailOtpRow?.classList.remove("hidden");
@@ -820,7 +918,7 @@ sendRegisterEmailOtpBtn?.addEventListener("click", async () => {
 });
 
 sendRegisterWhatsappOtpBtn?.addEventListener("click", async () => {
-  setAuthFeedback(registerFeedback, "");
+  clearAuthFeedback();
   const submittedPhoneNumber = document
     .getElementById("register-phone")
     .value.trim();
@@ -849,9 +947,20 @@ sendRegisterWhatsappOtpBtn?.addEventListener("click", async () => {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(
-        data.error || data.message || "Failed to send WhatsApp OTP.",
-      );
+      const msg = data.error || data.message || "Failed to send WhatsApp OTP.";
+      if (
+        response.status === 409 ||
+        /already exists|already registered/i.test(msg)
+      ) {
+        setAuthFeedback(registerFeedback, msg, "error");
+        showDuplicateAccountActions(
+          document.getElementById("register-email")?.value.trim() || "",
+        );
+        sendRegisterWhatsappOtpBtn.disabled = false;
+        sendRegisterWhatsappOtpBtn.textContent = "Send OTP";
+        return;
+      }
+      throw new Error(msg);
     }
 
     registerWhatsappOtpRow?.classList.remove("hidden");
@@ -866,6 +975,167 @@ sendRegisterWhatsappOtpBtn?.addEventListener("click", async () => {
     sendRegisterWhatsappOtpBtn.disabled = false;
     sendRegisterWhatsappOtpBtn.textContent = "Send OTP";
     setAuthFeedback(registerFeedback, error.message, "error");
+  }
+});
+
+// FORGOT PASSWORD (SEND 6-DIGIT EMAIL CODE + RESET PASSWORD)
+sendForgotOtpBtn?.addEventListener("click", async () => {
+  setAuthFeedback(forgotFeedback, "");
+  const email = document.getElementById("forgot-email")?.value.trim() || "";
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setAuthFeedback(
+      forgotFeedback,
+      "Please enter your registered email address first.",
+    );
+    document.getElementById("forgot-email")?.focus();
+    return;
+  }
+
+  sendForgotOtpBtn.disabled = true;
+  sendForgotOtpBtn.textContent = "Sending...";
+
+  try {
+    const response = await fetch(`${API_BASE}/forgotPassword`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(
+        data.message || "Could not send password reset code. Please try again.",
+      );
+    }
+
+    forgotResetFields?.classList.remove("hidden");
+    forgotOtpInput?.focus();
+    setAuthFeedback(
+      forgotFeedback,
+      data.message ||
+        "A 6-digit password reset code has been sent to your email.",
+      "success",
+    );
+    startOtpCooldown(sendForgotOtpBtn, 30);
+  } catch (error) {
+    sendForgotOtpBtn.disabled = false;
+    sendForgotOtpBtn.textContent = "Send Code";
+    setAuthFeedback(forgotFeedback, error.message, "error");
+  }
+});
+
+forgotPasswordForm?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (forgotResetFields?.classList.contains("hidden")) {
+    sendForgotOtpBtn?.click();
+    return;
+  }
+  setAuthFeedback(forgotFeedback, "");
+  const email = document.getElementById("forgot-email")?.value.trim() || "";
+  const otp = String(forgotOtpInput?.value || "").trim();
+  const password = document.getElementById("forgot-password-new")?.value || "";
+  const passwordConfirm =
+    document.getElementById("forgot-password-confirm")?.value || "";
+  const matchMsg = document.getElementById("forgot-password-match-message");
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setAuthFeedback(forgotFeedback, "Please enter a valid email address.");
+    document.getElementById("forgot-email")?.focus();
+    return;
+  }
+
+  if (!/^\d{6}$/.test(otp)) {
+    forgotResetFields?.classList.remove("hidden");
+    setAuthFeedback(
+      forgotFeedback,
+      "Click 'Send Code' and enter the 6-digit code sent to your email.",
+    );
+    forgotOtpInput?.focus();
+    return;
+  }
+
+  if (password.length < 8) {
+    setAuthFeedback(
+      forgotFeedback,
+      "Please enter a new password of at least 8 characters.",
+    );
+    document.getElementById("forgot-password-new")?.focus();
+    return;
+  }
+
+  if (password !== passwordConfirm) {
+    if (matchMsg) {
+      matchMsg.textContent =
+        "Passwords do not match. Please check both fields.";
+      matchMsg.classList.add("is-error", "is-visible");
+    }
+    document.getElementById("forgot-password-confirm")?.focus();
+    return;
+  }
+
+  if (matchMsg) {
+    matchMsg.textContent = "";
+    matchMsg.classList.remove("is-error", "is-visible");
+  }
+
+  const submitButton = forgotPasswordForm.querySelector(
+    'button[type="submit"]',
+  );
+  if (submitButton) {
+    submitButton.disabled = true;
+    submitButton.setAttribute("aria-busy", "true");
+  }
+
+  try {
+    const response = await fetch(`${API_BASE}/resetPassword`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, otp, password, passwordConfirm }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setAuthFeedback(
+        forgotFeedback,
+        data.message ||
+          "Could not reset your password. Please check your code and try again.",
+        "error",
+      );
+      return;
+    }
+
+    localStorage.setItem("token", data.token);
+    if (data.data?.user?.role) {
+      localStorage.setItem("userRole", data.data.user.role);
+    }
+    if (data.data?.user?.name) {
+      localStorage.setItem("userName", data.data.user.name);
+    }
+    localStorage.setItem("userEmail", data.data?.user?.email || email);
+    if (data.data?.user?.phoneNumber) {
+      localStorage.setItem("userPhone", data.data.user.phoneNumber);
+    }
+    renderAccountNavigation();
+
+    forgotPasswordForm.reset();
+    forgotResetFields?.classList.add("hidden");
+    switchAuthForm("login");
+    closeModal();
+    showAuthSuccess(
+      "Password updated!",
+      "Your password has been reset and you are now signed in.",
+    );
+  } catch (error) {
+    console.error("Reset password error:", error);
+    setAuthFeedback(
+      forgotFeedback,
+      "We couldn't connect to the server. Please check your connection and try again.",
+      "error",
+    );
+  } finally {
+    if (submitButton) {
+      submitButton.disabled = false;
+      submitButton.removeAttribute("aria-busy");
+    }
   }
 });
 
@@ -908,10 +1178,10 @@ loginForm?.addEventListener("submit", async (e) => {
       localStorage.setItem("userName", data.data.user.name);
     }
     localStorage.setItem("userEmail", data.data?.user?.email || email);
-    renderAccountNavigation();
     if (data.data?.user?.phoneNumber) {
       localStorage.setItem("userPhone", data.data.user.phoneNumber);
     }
+    renderAccountNavigation();
 
     loginForm.reset();
     closeModal();
@@ -934,7 +1204,7 @@ loginForm?.addEventListener("submit", async (e) => {
 // REGISTRATION
 registerForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  setAuthFeedback(registerFeedback, "");
+  clearAuthFeedback();
 
   const name = document.getElementById("register-name").value.trim();
   const email = document.getElementById("register-email").value.trim();
@@ -1051,34 +1321,20 @@ registerForm.addEventListener("submit", async (e) => {
 
     if (!response.ok) {
       const backendMessage = String(data.message || "");
-      const isDuplicateEmail =
+      const isDuplicate =
         response.status === 409 ||
-        /E11000|duplicate key|email_1 dup key|already exists/i.test(
+        /E11000|duplicate key|dup key|already exists/i.test(backendMessage);
+
+      if (isDuplicate) {
+        const friendlyMessage = /phoneNumber|mobile|whatsapp/i.test(
           backendMessage,
-        );
-
-      if (isDuplicateEmail) {
-        setAuthFeedback(
-          registerFeedback,
-          "An account with this email address already exists. Please log in to your existing account, or use a different email address to create a new account.",
-        );
-
-        let loginAction = document.getElementById(
-          "duplicate-email-login-action",
-        );
-        if (!loginAction && registerFeedback) {
-          loginAction = document.createElement("button");
-          loginAction.type = "button";
-          loginAction.id = "duplicate-email-login-action";
-          loginAction.className = "inline-login-action";
-          loginAction.textContent = "Go to Login";
-          loginAction.addEventListener("click", () => {
-            switchAuthForm(false);
-            document.getElementById("email")?.focus();
-          });
-          registerFeedback.insertAdjacentElement("afterend", loginAction);
-        }
-        if (loginAction) loginAction.classList.add("is-visible");
+        )
+          ? "An account with this WhatsApp / mobile number already exists. Please log in or reset your password."
+          : backendMessage && !/E11000|dup key/i.test(backendMessage)
+            ? backendMessage
+            : "An account with this email address already exists. Please log in or reset your password.";
+        setAuthFeedback(registerFeedback, friendlyMessage, "error");
+        showDuplicateAccountActions(email);
       } else {
         setAuthFeedback(
           registerFeedback,
@@ -1102,7 +1358,7 @@ registerForm.addEventListener("submit", async (e) => {
     registerForm.reset();
     registerEmailOtpRow?.classList.add("hidden");
     registerWhatsappOtpRow?.classList.add("hidden");
-    switchAuthForm(false);
+    switchAuthForm("login");
     closeModal();
     showAuthSuccess(
       "Account created!",

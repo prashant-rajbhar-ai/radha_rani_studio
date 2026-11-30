@@ -5,7 +5,10 @@ const adminController = require('../controllers/adminController');
 
 const router = express.Router();
 
-// Public location serviceability and live travel cost preview.
+// Public booked-date lookup & package day rules for calendar UI.
+router.get('/booked-dates', bookingController.getBookedDates);
+
+// Public location serviceability and live travel/multi-day cost preview.
 router.post('/check-location', bookingController.checkLocation);
 
 // Every booking endpoint below requires an authenticated session.

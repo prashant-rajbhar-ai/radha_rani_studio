@@ -25,10 +25,39 @@ function formatInrAmount(amount) {
     : '0';
 }
 
+function formatSingleShortDate(value) {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime()))
+    return String(value || '').trim() || 'TBD';
+  return parsed.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Kolkata',
+  });
+}
+
 /**
- * Formats event dates cleanly (e.g., 15 Dec 2026) for template variables.
+ * Formats single or multi-day event schedules cleanly on one line for WhatsApp template variables.
  */
 function formatEventDate(booking) {
+  const keys =
+    Array.isArray(booking.eventDateKeys) && booking.eventDateKeys.length > 0
+      ? booking.eventDateKeys
+      : Array.isArray(booking.eventSchedule) && booking.eventSchedule.length > 0
+        ? booking.eventSchedule.map(item => item.dateKey).filter(Boolean)
+        : [];
+
+  if (keys.length > 1) {
+    const formattedList = keys.map(k =>
+      formatSingleShortDate(`${k}T00:00:00.000Z`),
+    );
+    if (formattedList.length <= 3) {
+      return formattedList.join(', ');
+    }
+    return `${formattedList[0]} - ${formattedList[formattedList.length - 1]} (${formattedList.length} Days)`;
+  }
+
   const rawDate =
     booking.eventDate ||
     booking.date ||
@@ -36,18 +65,7 @@ function formatEventDate(booking) {
     booking.clientDetails?.eventDate;
 
   if (!rawDate) return 'TBD';
-
-  const parsed = new Date(rawDate);
-  if (Number.isNaN(parsed.getTime())) {
-    return String(rawDate).trim() || 'TBD';
-  }
-
-  return parsed.toLocaleDateString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'Asia/Kolkata',
-  });
+  return formatSingleShortDate(rawDate);
 }
 
 /**

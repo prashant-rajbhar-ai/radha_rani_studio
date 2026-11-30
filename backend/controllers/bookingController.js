@@ -11,11 +11,14 @@ const { evaluateTravelForLocation } = require('../utils/travelPricingService');
 const {
   ADVANCE_PERCENTAGE,
   ONLINE_HOLD_MINUTES,
+  PACKAGE_DAY_RULES,
   roundMoney,
+  calculateMultiDayPricing,
   calculateAdvance,
-  normalizeEventDate,
+  normalizeEventDates,
   normalizeEventLocation,
-  ensureEventDateAvailable,
+  ensureEventDatesAvailable,
+  getBookedDateKeys,
   isDuplicateDateError,
 } = require('../utils/bookingService');
 
@@ -24,9 +27,9 @@ const razorpay = new Razorpay({
   key_secret: process.env.RAZORPAY_KEY_SECRET,
 });
 
-async function sendAndTrackReceiptEmail(booking) {
+async function sendAndTrackReceiptEmail(booking, options = {}) {
   try {
-    const result = await sendBookingReceiptEmail(booking);
+    const result = await sendBookingReceiptEmail(booking, options);
     const update = {
       receiptEmailStatus: result.sent ? 'sent' : 'no_email',
       receiptEmailLastError: '',
@@ -53,9 +56,9 @@ async function sendAndTrackReceiptEmail(booking) {
   }
 }
 
-async function sendAndTrackReceiptWhatsapp(booking) {
+async function sendAndTrackReceiptWhatsapp(booking, options = {}) {
   try {
-    const result = await sendBookingReceiptWhatsapp(booking);
+    const result = await sendBookingReceiptWhatsapp(booking, options);
     const status = result.sent
       ? 'sent'
       : ['disabled', 'no_phone'].includes(result.reason)
@@ -90,6 +93,18 @@ async function sendAndTrackReceiptWhatsapp(booking) {
   }
 }
 
+exports.getBookedDates = catchAsync(async (req, res) => {
+  const bookedDates = await getBookedDateKeys();
+  res.status(200).json({
+    status: 'success',
+    results: bookedDates.length,
+    data: {
+      bookedDates,
+      packageDayRules: PACKAGE_DAY_RULES,
+    },
+  });
+});
+
 exports.checkLocation = catchAsync(async (req, res, next) => {
   const locationInput = req.body.eventLocation || req.body || {};
   const pinCode = String(locationInput.pinCode || '').trim();
@@ -113,18 +128,33 @@ exports.checkLocation = catchAsync(async (req, res, next) => {
     state,
   });
 
+  const requestedDays = Array.isArray(req.body.eventSchedule)
+    ? req.body.eventSchedule.length
+    : Array.isArray(req.body.eventDates)
+      ? req.body.eventDates.length
+      : Number.parseInt(req.body.dayCount, 10) || 1;
+
   let pricing = null;
   if (req.body.packageId) {
     const pkg = await Package.findById(req.body.packageId);
     if (pkg) {
-      const basePackagePrice = roundMoney(pkg.price);
+      const dayPricing = calculateMultiDayPricing(
+        pkg.name,
+        pkg.price,
+        requestedDays,
+      );
       const travelCharge = travel.available
         ? roundMoney(travel.travelCharge || 0)
         : 0;
-      const totalPrice = roundMoney(basePackagePrice + travelCharge);
+      const totalPrice = roundMoney(dayPricing.packageSubtotal + travelCharge);
       const advanceAmount = calculateAdvance(totalPrice);
       pricing = {
-        basePackagePrice,
+        basePackagePrice: dayPricing.basePackagePrice,
+        includedDays: dayPricing.includedDays,
+        totalDays: dayPricing.totalDays,
+        extraDaysCount: dayPricing.extraDaysCount,
+        extraDayRate: dayPricing.extraDayRate,
+        extraDaysCharge: dayPricing.extraDaysCharge,
         travelCharge,
         totalPrice,
         advancePercentage: ADVANCE_PERCENTAGE,
@@ -146,8 +176,14 @@ exports.createOrder = catchAsync(async (req, res, next) => {
   const pkg = await Package.findById(req.params.packageId);
   if (!pkg) return next(new AppError('No package found with that ID.', 404));
 
-  const { eventDateKey, eventDate } = normalizeEventDate(req.body.eventDate);
+  const { eventDate, eventDateKey, eventDateKeys, eventSchedule, totalDays } =
+    normalizeEventDates({
+      eventSchedule: req.body.eventSchedule,
+      eventDates: req.body.eventDates,
+      eventDate: req.body.eventDate,
+    });
   const eventLocation = normalizeEventLocation(req.body.eventLocation);
+
   if (req.body.advancePolicyAccepted !== true) {
     return next(
       new AppError(
@@ -167,17 +203,21 @@ exports.createOrder = catchAsync(async (req, res, next) => {
     );
   }
 
+  // Validate package day limits and calculate extra-day pricing on the server.
+  const dayPricing = calculateMultiDayPricing(pkg.name, pkg.price, totalDays);
+
   // Enforce serviceability radius and compute travel cost on the server.
   const travel = await evaluateTravelForLocation(eventLocation);
   if (!travel.available) {
     return next(new AppError(travel.message, 400));
   }
 
-  await ensureEventDateAvailable(eventDateKey);
+  await ensureEventDatesAvailable(eventDateKeys);
 
-  const basePackagePrice = roundMoney(pkg.price);
   const travelCharge = roundMoney(travel.travelCharge || 0);
-  const totalBookingPrice = roundMoney(basePackagePrice + travelCharge);
+  const totalBookingPrice = roundMoney(
+    dayPricing.packageSubtotal + travelCharge,
+  );
   const advanceAmount = calculateAdvance(totalBookingPrice);
   const initialPaymentAmount =
     paymentChoice === 'full' ? totalBookingPrice : advanceAmount;
@@ -196,7 +236,11 @@ exports.createOrder = catchAsync(async (req, res, next) => {
       createdBy: req.user.id,
       bookingSource: 'online',
       price: totalBookingPrice,
-      basePackagePrice,
+      basePackagePrice: dayPricing.basePackagePrice,
+      includedDays: dayPricing.includedDays,
+      extraDaysCount: dayPricing.extraDaysCount,
+      extraDayRate: dayPricing.extraDayRate,
+      extraDaysCharge: dayPricing.extraDaysCharge,
       travelCharge,
       travelDistanceKm: travel.distanceKm,
       advancePercentage: ADVANCE_PERCENTAGE,
@@ -207,6 +251,8 @@ exports.createOrder = catchAsync(async (req, res, next) => {
       balanceDue: totalBookingPrice,
       eventDate,
       eventDateKey,
+      eventDateKeys,
+      eventSchedule,
       reservationExpiresAt,
       eventLocation,
       paymentStatus: 'pending',
@@ -216,7 +262,7 @@ exports.createOrder = catchAsync(async (req, res, next) => {
     if (isDuplicateDateError(error)) {
       return next(
         new AppError(
-          'This event date has just been reserved by another customer. Please choose another date.',
+          'One or more of your selected dates were just reserved by another customer. Please choose available dates.',
           409,
         ),
       );
@@ -233,8 +279,10 @@ exports.createOrder = catchAsync(async (req, res, next) => {
         bookingId: String(booking._id),
         bookingSource: 'online',
         paymentChoice,
+        totalDays: String(totalDays),
+        extraDaysCharge: String(dayPricing.extraDaysCharge),
         advancePercentage: String(ADVANCE_PERCENTAGE),
-        basePackagePrice: String(basePackagePrice),
+        basePackagePrice: String(dayPricing.basePackagePrice),
         travelCharge: String(travelCharge),
         travelDistanceKm: String(travel.distanceKm ?? ''),
       },
@@ -249,7 +297,12 @@ exports.createOrder = catchAsync(async (req, res, next) => {
       order,
       booking,
       payment: {
-        basePackagePrice,
+        basePackagePrice: dayPricing.basePackagePrice,
+        includedDays: dayPricing.includedDays,
+        totalDays: dayPricing.totalDays,
+        extraDaysCount: dayPricing.extraDaysCount,
+        extraDayRate: dayPricing.extraDayRate,
+        extraDaysCharge: dayPricing.extraDaysCharge,
         travelCharge,
         travelDistanceKm: travel.distanceKm,
         packagePrice: totalBookingPrice,
@@ -267,7 +320,11 @@ exports.createOrder = catchAsync(async (req, res, next) => {
       { _id: booking._id, paymentStatus: 'pending' },
       {
         $set: { paymentStatus: 'failed' },
-        $unset: { eventDateKey: '', reservationExpiresAt: '' },
+        $unset: {
+          eventDateKey: '',
+          eventDateKeys: '',
+          reservationExpiresAt: '',
+        },
       },
     );
     throw error;
@@ -324,13 +381,11 @@ exports.verifyPayment = catchAsync(async (req, res, next) => {
     booking.razorpayPaymentId === razorpay_payment_id &&
     ['partially_paid', 'paid'].includes(booking.paymentStatus)
   ) {
-    return res
-      .status(200)
-      .json({
-        status: 'success',
-        message: 'This booking payment was already verified.',
-        booking,
-      });
+    return res.status(200).json({
+      status: 'success',
+      message: 'This booking payment was already verified.',
+      booking,
+    });
   }
   if (booking.paymentStatus !== 'pending') {
     return next(
@@ -349,7 +404,11 @@ exports.verifyPayment = catchAsync(async (req, res, next) => {
       { _id: booking._id, paymentStatus: 'pending' },
       {
         $set: { paymentStatus: 'failed' },
-        $unset: { eventDateKey: '', reservationExpiresAt: '' },
+        $unset: {
+          eventDateKey: '',
+          eventDateKeys: '',
+          reservationExpiresAt: '',
+        },
       },
     );
     return next(
@@ -361,8 +420,6 @@ exports.verifyPayment = catchAsync(async (req, res, next) => {
   }
 
   // Use the server-recorded initial amount, never an amount supplied by the browser.
-  // Older 20%-advance orders have advanceAmount but no initialPaymentAmount; still verify them.
-  // Very old full-payment orders have neither field and continue to verify at full price.
   const hasRecordedInitialAmount =
     Number.isFinite(Number(booking.initialPaymentAmount)) &&
     Number(booking.initialPaymentAmount) > 0;
@@ -395,16 +452,27 @@ exports.verifyPayment = catchAsync(async (req, res, next) => {
 
   // Receipt notifications are best-effort: email/WhatsApp failures must never undo a verified payment.
   const [receiptEmail, receiptWhatsapp] = await Promise.all([
-    sendAndTrackReceiptEmail(booking),
-    sendAndTrackReceiptWhatsapp(booking),
+    sendAndTrackReceiptEmail(booking, {
+      isBalancePayment: false,
+      latestPaymentAmount: amountReceived,
+    }),
+    sendAndTrackReceiptWhatsapp(booking, {
+      isBalancePayment: false,
+      latestPaymentAmount: amountReceived,
+    }),
   ]);
+
+  const dateWord =
+    Array.isArray(booking.eventDateKeys) && booking.eventDateKeys.length > 1
+      ? 'event dates are'
+      : 'event date is';
 
   res.status(200).json({
     status: 'success',
     message:
       booking.balanceDue <= 0
-        ? 'Full package payment verified. Your event date is reserved.'
-        : 'Booking advance verified. Your event date is reserved.',
+        ? `Full package payment verified. Your ${dateWord} reserved.`
+        : `Booking advance verified. Your ${dateWord} reserved.`,
     receiptEmail,
     receiptWhatsapp,
     booking,

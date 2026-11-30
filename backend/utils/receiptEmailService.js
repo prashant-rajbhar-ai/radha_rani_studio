@@ -34,6 +34,58 @@ function formatDate(value) {
   }).format(date);
 }
 
+function formatShortDate(value) {
+  if (!value) return 'To be confirmed';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'To be confirmed';
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(date);
+}
+
+function formatEventSchedule(booking) {
+  if (
+    Array.isArray(booking.eventSchedule) &&
+    booking.eventSchedule.length > 1
+  ) {
+    return booking.eventSchedule
+      .map(item => {
+        const dateStr = formatShortDate(item.date || item.dateKey);
+        const label = String(item.eventLabel || '').trim();
+        const showLabel =
+          label && !/^event day$/i.test(label) && !/^day \d+$/i.test(label);
+        return showLabel ? `${dateStr} (${label})` : dateStr;
+      })
+      .join(', ');
+  }
+
+  if (
+    Array.isArray(booking.eventDateKeys) &&
+    booking.eventDateKeys.length > 1
+  ) {
+    return booking.eventDateKeys
+      .map(key => formatShortDate(`${key}T00:00:00.000Z`))
+      .join(', ');
+  }
+
+  if (
+    Array.isArray(booking.eventSchedule) &&
+    booking.eventSchedule.length === 1
+  ) {
+    const only = booking.eventSchedule[0];
+    const dateStr = formatDate(only.date || only.dateKey || booking.eventDate);
+    const label = String(only.eventLabel || '').trim();
+    const showLabel =
+      label && !/^event day$/i.test(label) && !/^day 1$/i.test(label);
+    return showLabel ? `${dateStr} (${label})` : dateStr;
+  }
+
+  return formatDate(booking.eventDate);
+}
+
 function customerOf(booking) {
   return booking.user || booking.clientDetails || {};
 }
@@ -76,8 +128,18 @@ async function sendBookingReceiptEmail(booking, options = {}) {
       ? Number(options.latestPaymentAmount)
       : Number(latestEntry?.amount || 0);
 
+  const totalDays =
+    Array.isArray(booking.eventDateKeys) && booking.eventDateKeys.length > 0
+      ? booking.eventDateKeys.length
+      : Array.isArray(booking.eventSchedule) && booking.eventSchedule.length > 0
+        ? booking.eventSchedule.length
+        : 1;
+  const dateRowLabel =
+    totalDays > 1 ? `Event dates (${totalDays} days)` : 'Event date';
+  const datePhrase = totalDays > 1 ? 'event dates' : 'event date';
+
   const paymentStatus = balanceDue <= 0 ? 'Fully Paid' : 'Partially Paid';
-  const eventDate = formatDate(booking.eventDate);
+  const eventDateText = formatEventSchedule(booking);
   const pdf = generateReceiptPdf(booking);
   const filename = `Radha-Rani-Studio-Receipt-${receiptNumber.slice(-12)}.pdf`;
 
@@ -101,13 +163,13 @@ async function sendBookingReceiptEmail(booking, options = {}) {
   } else if (balanceDue <= 0) {
     subject = `Booking Confirmed (Paid in Full) — Receipt ${shortCode}`;
     heading = `Thank you, ${customerName}!`;
-    leadMessage = `Thank you for choosing Radha Rani Studio. We have received your full booking payment of ${money(amountPaid)} and confirmed your event date.`;
+    leadMessage = `Thank you for choosing Radha Rani Studio. We have received your full booking payment of ${money(amountPaid)} and confirmed your ${datePhrase}.`;
     attachmentNote =
       'Your official payment receipt is attached to this email as a PDF.';
   } else {
     subject = `Booking Confirmed (Advance Received) — Receipt ${shortCode}`;
     heading = `Thank you, ${customerName}!`;
-    leadMessage = `Thank you for choosing Radha Rani Studio. We have received your booking advance of ${money(amountPaid)} and reserved your event date.`;
+    leadMessage = `Thank you for choosing Radha Rani Studio. We have received your booking advance of ${money(amountPaid)} and reserved your ${datePhrase}.`;
     attachmentNote =
       'Your official payment receipt is attached to this email as a PDF.';
   }
@@ -130,8 +192,8 @@ async function sendBookingReceiptEmail(booking, options = {}) {
     attachmentNote,
     `Receipt No: ${shortCode}`,
     `Package: ${packageName}`,
-    `Event date: ${eventDate}`,
-    `Package value: ${money(packagePrice)}`,
+    `${dateRowLabel}: ${eventDateText}`,
+    `Total booking value: ${money(packagePrice)}`,
     ...latestPaymentRowText,
     `Total amount received: ${money(amountPaid)}`,
     `Remaining balance: ${money(balanceDue)}`,
@@ -157,7 +219,7 @@ async function sendBookingReceiptEmail(booking, options = {}) {
           <table role="presentation" style="width:100%;border-collapse:collapse;margin:20px 0;">
             <tr><td style="padding:9px 0;color:#7a6f65;border-bottom:1px solid #eee7df;">Receipt No</td><td style="padding:9px 0;text-align:right;border-bottom:1px solid #eee7df;font-weight:bold;">${escapeHtml(shortCode)}</td></tr>
             <tr><td style="padding:9px 0;color:#7a6f65;border-bottom:1px solid #eee7df;">Package</td><td style="padding:9px 0;text-align:right;border-bottom:1px solid #eee7df;font-weight:bold;">${escapeHtml(packageName)}</td></tr>
-            <tr><td style="padding:9px 0;color:#7a6f65;border-bottom:1px solid #eee7df;">Event date</td><td style="padding:9px 0;text-align:right;border-bottom:1px solid #eee7df;font-weight:bold;">${escapeHtml(eventDate)}</td></tr>
+            <tr><td style="padding:9px 0;color:#7a6f65;border-bottom:1px solid #eee7df;vertical-align:top;">${escapeHtml(dateRowLabel)}</td><td style="padding:9px 0;text-align:right;border-bottom:1px solid #eee7df;font-weight:bold;">${escapeHtml(eventDateText)}</td></tr>
             <tr><td style="padding:9px 0;color:#7a6f65;border-bottom:1px solid #eee7df;">Total booking value</td><td style="padding:9px 0;text-align:right;border-bottom:1px solid #eee7df;font-weight:bold;">${money(packagePrice)}</td></tr>
             ${latestPaymentRowHtml}
             <tr><td style="padding:9px 0;color:#7a6f65;border-bottom:1px solid #eee7df;">Total received</td><td style="padding:9px 0;text-align:right;border-bottom:1px solid #eee7df;font-weight:bold;color:#28734f;">${money(amountPaid)}</td></tr>
