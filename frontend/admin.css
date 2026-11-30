@@ -820,8 +820,385 @@ footer {
   background: #fff1ef;
   color: var(--red);
 }
+
 @media (max-width: 720px) {
   .payment-preview-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Offline modal date trigger & selected date summary */
+.offline-date-field {
+  display: grid;
+  gap: 6px;
+}
+.offline-field-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.offline-date-trigger {
+  width: 100%;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+  font:
+    500 13px "DM Sans",
+    sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.offline-date-trigger:hover {
+  border-color: #c8b58e;
+  background: #fffdf9;
+}
+.offline-date-trigger-badge {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #f7f0df;
+  color: #76531f;
+  font-size: 10px;
+  font-weight: 700;
+}
+.offline-schedule-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 10px 12px;
+  border: 1px solid #eadcc5;
+  border-radius: 8px;
+  background: #fdfaf4;
+}
+.offline-summary-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid #e2cfa9;
+  border-radius: 999px;
+  background: #fff;
+  font-size: 11px;
+  color: #312418;
+}
+.offline-summary-pill em {
+  font-style: normal;
+  font-weight: 700;
+  color: #a87515;
+}
+.schedule-date-feedback {
+  margin: -4px 0 0;
+  min-height: 0;
+  font-size: 11px;
+  color: var(--red);
+}
+.schedule-date-feedback:empty {
+  display: none;
+}
+
+/* Multi-date stack in bookings table */
+.event-dates-cell {
+  white-space: normal;
+  min-width: 160px;
+}
+.event-dates-stack {
+  display: grid;
+  gap: 4px;
+}
+.event-date-line {
+  display: block;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.event-date-tag {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: #f5efe3;
+  color: #76531f;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+/* Branded calendar date picker (matched to index.html / style.css) */
+.event-date-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(24, 19, 14, 0.58);
+  backdrop-filter: blur(4px);
+  overflow-y: auto;
+}
+.event-date-overlay.hidden {
+  display: none !important;
+}
+.event-date-dialog {
+  width: min(100%, 430px);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  border-radius: 10px;
+  background: #fff;
+  color: #312418;
+  box-shadow: 0 22px 55px rgba(0, 0, 0, 0.28);
+  animation: eventCalendarIn 0.18s ease-out;
+}
+.event-date-header {
+  padding: 22px 26px 20px;
+  background: #312418;
+  color: #fff;
+}
+.event-date-header > p {
+  margin: 0 0 18px;
+  color: #e1a932;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 1.8px;
+}
+.event-date-selected-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.event-date-selected-row strong {
+  font-size: clamp(1.65rem, 6vw, 2.2rem);
+  font-weight: 500;
+  line-height: 1.2;
+}
+.event-date-edit {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  padding: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.event-date-calendar {
+  padding: 16px 18px 22px;
+}
+.event-date-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.event-date-month-year {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+}
+.event-date-month-year select {
+  max-width: 150px;
+  min-width: 0;
+  border: 0;
+  background: #fff;
+  color: #312418;
+  padding: 8px 4px;
+  font:
+    600 0.95rem "DM Sans",
+    sans-serif;
+  cursor: pointer;
+}
+.event-date-month-year select:focus-visible,
+.event-date-nav button:focus-visible,
+.event-date-day:focus-visible,
+.event-date-actions button:focus-visible {
+  outline: 2px solid #e1a932;
+  outline-offset: 2px;
+}
+.event-date-nav {
+  display: flex;
+  gap: 8px;
+}
+.event-date-nav button {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #312418;
+  font-size: 1.8rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.event-date-nav button:hover {
+  background: #f7f3ec;
+}
+.event-date-weekdays,
+.event-date-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+}
+.event-date-weekdays {
+  margin-bottom: 8px;
+  color: #776d61;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+.event-date-weekdays span {
+  padding: 7px 0;
+}
+.event-date-days {
+  row-gap: 4px;
+}
+.event-date-day,
+.event-date-empty {
+  width: 38px;
+  height: 38px;
+  justify-self: center;
+}
+.event-date-day {
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: #312418;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.event-date-day:hover:not(:disabled) {
+  background: #f7f0e2;
+}
+.event-date-day.is-selected {
+  background: #e1a932;
+  color: #312418;
+  font-weight: 700;
+}
+.event-date-day:disabled {
+  color: #c8c1b8;
+  cursor: not-allowed;
+}
+.event-date-day.is-booked {
+  background: #fdecec;
+  color: #9b3029;
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+.event-ceremony-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #eee7dc;
+  font-size: 0.84rem;
+}
+.event-ceremony-bar label {
+  font-weight: 600;
+  color: #312418;
+}
+.event-ceremony-bar select {
+  border: 1.5px solid #d7cbb8;
+  border-radius: 6px;
+  padding: 6px 10px;
+  background: #fdfaf4;
+  color: #312418;
+  font:
+    600 0.84rem "DM Sans",
+    sans-serif;
+  cursor: pointer;
+}
+.event-selected-dates-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+.event-selected-date-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid #eadcc5;
+  border-radius: 7px;
+  background: #fdfaf4;
+  font-size: 0.82rem;
+}
+.event-selected-date-chip select {
+  border: 1px solid #d7cbb8;
+  border-radius: 5px;
+  padding: 3px 6px;
+  background: #fff;
+  color: #312418;
+  font-size: 0.78rem;
+}
+.event-remove-date-btn {
+  border: 0;
+  background: transparent;
+  color: #9b3029;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.event-date-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 14px 20px;
+  border-top: 1px solid #eee7dc;
+}
+.event-date-actions button {
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  padding: 10px 12px;
+  color: #312418;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 1px;
+  cursor: pointer;
+}
+.event-date-actions button:last-child {
+  color: #a87515;
+}
+.event-date-actions button:hover {
+  background: #f7f3ec;
+}
+@keyframes eventCalendarIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@media (max-width: 420px) {
+  .event-date-header {
+    padding: 18px 18px 16px;
+  }
+  .event-date-calendar {
+    padding: 12px 8px 18px;
+  }
+  .event-date-day,
+  .event-date-empty {
+    width: 35px;
+    height: 35px;
+  }
+  .event-date-month-year select {
+    max-width: 126px;
+    font-size: 0.86rem;
   }
 }

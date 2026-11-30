@@ -1,5 +1,37 @@
 (() => {
   const API = "https://radha-rani-studio.onrender.com/api/v1";
+  const DEFAULT_ADVANCE_PERCENTAGE = 10;
+  const CEREMONY_CHOICES = [
+    "Haldi",
+    "Mehndi",
+    "Tilak",
+    "Wedding",
+    "Reception",
+    "Pre-Wedding",
+    "Event Day",
+  ];
+  const CALENDAR_MONTH_NAMES = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+  ];
+  const DEFAULT_PACKAGE_DAY_RULES = {
+    small: { includedDays: 1, extraDayRate: 0, maxDays: 1 },
+    basic: { includedDays: 1, extraDayRate: 0, maxDays: 1 },
+    standard: { includedDays: 4, extraDayRate: 0, maxDays: 4 },
+    premium: { includedDays: 4, extraDayRate: 0, maxDays: 4 },
+    default: { includedDays: 4, extraDayRate: 0, maxDays: 4 },
+  };
+
   const $ = (id) => document.getElementById(id);
   const loginPanel = $("login-panel");
   const dashboard = $("dashboard");
@@ -9,9 +41,22 @@
     bookings: [],
     packages: [],
     offlineTravel: null,
+    bookedDateKeys: new Set(),
+    packageDayRules: DEFAULT_PACKAGE_DAY_RULES,
+    offlineSchedule: [],
   };
+
   let offlineTravelTimer = null;
   let offlineTravelSeq = 0;
+
+  // Calendar modal state (mirrors index.html / script.js)
+  let calendarViewDate = new Date();
+  let calendarDraftSchedule = [];
+  let calendarMaxSelectableDates = 4;
+  let resolveCalendarSelection = null;
+
+  const roundMoney = (value) =>
+    Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 
   const money = (value) =>
     new Intl.NumberFormat("en-IN", {
@@ -19,6 +64,7 @@
       currency: "INR",
       maximumFractionDigits: 2,
     }).format(Number(value) || 0);
+
   const date = (value) =>
     value
       ? new Intl.DateTimeFormat("en-IN", {
@@ -27,6 +73,7 @@
           year: "numeric",
         }).format(new Date(value))
       : "—";
+
   const todayIndia = () =>
     new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Kolkata",
@@ -34,6 +81,18 @@
       month: "2-digit",
       day: "2-digit",
     }).format(new Date());
+
+  function dateToISO(d) {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+
+  function isoToLocalDate(key) {
+    const [y, m, d] = String(key).slice(0, 10).split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }
 
   function token() {
     return localStorage.getItem("token");
@@ -70,6 +129,482 @@
     return data;
   }
 
+  function getPackageDayRule(packageName = "") {
+    const lower = String(packageName).toLowerCase();
+    const rules = state.packageDayRules || DEFAULT_PACKAGE_DAY_RULES;
+    if (lower.includes("small") && rules.small) return rules.small;
+    if (lower.includes("basic") && rules.basic) return rules.basic;
+    if (lower.includes("standard") && rules.standard) return rules.standard;
+    if (lower.includes("premium") && rules.premium) return rules.premium;
+    return rules.default || DEFAULT_PACKAGE_DAY_RULES.default;
+  }
+
+  function getSelectedOfflinePackage() {
+    return state.packages.find(
+      (item) => item._id === $("offline-package").value,
+    );
+  }
+
+  function formatIsoDate(value, monthStyle = "short") {
+    if (!value) return "—";
+    const match = String(value)
+      .slice(0, 10)
+      .match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (match) {
+      const localDate = new Date(
+        Number(match[1]),
+        Number(match[2]) - 1,
+        Number(match[3]),
+      );
+      return new Intl.DateTimeFormat("en-IN", {
+        day: "2-digit",
+        month: monthStyle,
+        year: "numeric",
+      }).format(localDate);
+    }
+    return monthStyle === "long" ? formatReceiptLongDate(value) : date(value);
+  }
+
+  function getBookingScheduleEntries(booking) {
+    if (
+      Array.isArray(booking?.eventSchedule) &&
+      booking.eventSchedule.length > 0
+    ) {
+      return booking.eventSchedule.map((item) => ({
+        dateKey: String(item.dateKey || item.date || "").slice(0, 10),
+        eventLabel: String(item.eventLabel || "").trim(),
+      }));
+    }
+    if (
+      Array.isArray(booking?.eventDateKeys) &&
+      booking.eventDateKeys.length > 0
+    ) {
+      return booking.eventDateKeys.map((key) => ({
+        dateKey: String(key || "").slice(0, 10),
+        eventLabel: "",
+      }));
+    }
+    if (booking?.eventDate) {
+      return [{ dateKey: String(booking.eventDate), eventLabel: "" }];
+    }
+    return [];
+  }
+
+  function formatScheduleLine(entry, monthStyle = "short") {
+    const dateStr = formatIsoDate(entry.dateKey, monthStyle);
+    const label = String(entry.eventLabel || "").trim();
+    const showLabel =
+      label && !/^event day$/i.test(label) && !/^day \d+$/i.test(label);
+    return showLabel ? `${dateStr} (${label})` : dateStr;
+  }
+
+  async function fetchBookedDateKeys() {
+    try {
+      const res = await fetch(`${API}/bookings/booked-dates`);
+      const payload = await res.json().catch(() => ({}));
+      const rawList = payload?.data?.bookedDates || payload?.bookedDates || [];
+      if (Array.isArray(rawList)) {
+        state.bookedDateKeys = new Set(
+          rawList
+            .map((item) =>
+              typeof item === "string"
+                ? item.slice(0, 10)
+                : String(item?.dateKey || item?.date || "").slice(0, 10),
+            )
+            .filter((key) => /^\d{4}-\d{2}-\d{2}$/.test(key)),
+        );
+      }
+      if (payload?.data?.packageDayRules) {
+        state.packageDayRules = payload.data.packageDayRules;
+      }
+    } catch (err) {
+      console.warn("Could not load booked dates:", err);
+    }
+  }
+
+  function setOfflineDateFeedback(message = "") {
+    const el = $("offline-date-feedback");
+    if (el) el.textContent = message;
+  }
+
+  /* --------------------------------------------------------------------------
+     Branded Multi-Date Calendar Picker (exact match to index.html / script.js)
+     -------------------------------------------------------------------------- */
+  const eventDateOverlay = $("event-date-overlay");
+  const eventDateTitle = $("event-date-title");
+  const eventDateSelectedLabel = $("event-date-selected-label");
+  const eventDateMonth = $("event-date-month");
+  const eventDateYear = $("event-date-year");
+  const eventDateDays = $("event-date-days");
+  const eventSelectedDatesList = $("event-selected-dates-list");
+  const eventCeremonySelect = $("event-ceremony-select");
+
+  function sortCalendarDraft() {
+    calendarDraftSchedule.sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+  }
+
+  function updateCalendarSelectedLabel() {
+    if (!eventDateSelectedLabel) return;
+    if (calendarDraftSchedule.length === 0) {
+      eventDateSelectedLabel.textContent =
+        calendarMaxSelectableDates === 1 ? "Select a date" : "Select date(s)";
+      return;
+    }
+    if (calendarDraftSchedule.length === 1) {
+      eventDateSelectedLabel.textContent =
+        calendarDraftSchedule[0].dateObj.toLocaleDateString("en-IN", {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+        });
+      return;
+    }
+    eventDateSelectedLabel.textContent = `${calendarDraftSchedule.length} dates selected`;
+  }
+
+  function renderCalendarSelectedChips() {
+    if (!eventSelectedDatesList) return;
+    sortCalendarDraft();
+    eventSelectedDatesList.replaceChildren();
+
+    calendarDraftSchedule.forEach((entry, idx) => {
+      const chip = document.createElement("div");
+      chip.className = "event-selected-date-chip";
+
+      const formatted = entry.dateObj.toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+
+      const dateSpan = document.createElement("span");
+      dateSpan.append(makeText("strong", "", formatted));
+
+      const rightControls = document.createElement("div");
+      rightControls.style.display = "flex";
+      rightControls.style.alignItems = "center";
+      rightControls.style.gap = "6px";
+
+      const select = document.createElement("select");
+      select.setAttribute("aria-label", `Ceremony for ${formatted}`);
+      CEREMONY_CHOICES.forEach((choice) => {
+        const option = document.createElement("option");
+        option.value = choice;
+        option.textContent = choice;
+        if (choice === entry.eventLabel) option.selected = true;
+        select.append(option);
+      });
+      select.addEventListener("change", (e) => {
+        calendarDraftSchedule[idx].eventLabel = e.target.value;
+      });
+
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "event-remove-date-btn";
+      removeBtn.setAttribute("aria-label", `Remove ${formatted}`);
+      removeBtn.textContent = "×";
+      removeBtn.addEventListener("click", () => {
+        calendarDraftSchedule = calendarDraftSchedule.filter(
+          (item) => item.dateKey !== entry.dateKey,
+        );
+        updateCalendarSelectedLabel();
+        renderCalendarSelectedChips();
+        renderEventCalendar();
+      });
+
+      rightControls.append(select, removeBtn);
+      chip.append(dateSpan, rightControls);
+      eventSelectedDatesList.append(chip);
+    });
+  }
+
+  function toggleCalendarDate(dateObj) {
+    const key = dateToISO(dateObj);
+    if (state.bookedDateKeys.has(key) || key < todayIndia()) return;
+
+    const existingIndex = calendarDraftSchedule.findIndex(
+      (item) => item.dateKey === key,
+    );
+    if (existingIndex >= 0) {
+      calendarDraftSchedule.splice(existingIndex, 1);
+    } else {
+      const chosenCeremony = eventCeremonySelect?.value || "Wedding";
+      const newEntry = {
+        dateKey: key,
+        dateObj: new Date(dateObj.getTime()),
+        eventLabel: chosenCeremony,
+      };
+
+      if (calendarMaxSelectableDates === 1) {
+        calendarDraftSchedule = [newEntry];
+      } else if (calendarDraftSchedule.length >= calendarMaxSelectableDates) {
+        if (eventDateSelectedLabel) {
+          eventDateSelectedLabel.textContent = `Max ${calendarMaxSelectableDates} dates allowed`;
+        }
+        return;
+      } else {
+        calendarDraftSchedule.push(newEntry);
+      }
+    }
+
+    sortCalendarDraft();
+    updateCalendarSelectedLabel();
+    renderCalendarSelectedChips();
+    renderEventCalendar();
+  }
+
+  function renderEventCalendar() {
+    if (!eventDateMonth || !eventDateYear || !eventDateDays) return;
+    const todayKey = todayIndia();
+    const todayYear = Number(todayKey.slice(0, 4));
+
+    eventDateMonth.innerHTML = CALENDAR_MONTH_NAMES.map(
+      (name, index) => `<option value="${index}">${name}</option>`,
+    ).join("");
+    const yearOptions = [];
+    for (let year = todayYear; year <= todayYear + 10; year++) {
+      yearOptions.push(`<option value="${year}">${year}</option>`);
+    }
+    eventDateYear.innerHTML = yearOptions.join("");
+    eventDateMonth.value = String(calendarViewDate.getMonth());
+    eventDateYear.value = String(calendarViewDate.getFullYear());
+
+    eventDateDays.replaceChildren();
+    const firstWeekday = new Date(
+      calendarViewDate.getFullYear(),
+      calendarViewDate.getMonth(),
+      1,
+    ).getDay();
+    const daysInMonth = new Date(
+      calendarViewDate.getFullYear(),
+      calendarViewDate.getMonth() + 1,
+      0,
+    ).getDate();
+
+    for (let blank = 0; blank < firstWeekday; blank++) {
+      const empty = document.createElement("span");
+      empty.className = "event-date-empty";
+      empty.setAttribute("aria-hidden", "true");
+      eventDateDays.append(empty);
+    }
+
+    for (let day = 1; day <= daysInMonth; day++) {
+      const d = new Date(
+        calendarViewDate.getFullYear(),
+        calendarViewDate.getMonth(),
+        day,
+      );
+      const dateKey = dateToISO(d);
+      const isBooked = state.bookedDateKeys.has(dateKey);
+      const isPicked = calendarDraftSchedule.some(
+        (item) => item.dateKey === dateKey,
+      );
+
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "event-date-day";
+      button.textContent = String(day);
+      button.setAttribute(
+        "aria-label",
+        d.toLocaleDateString("en-IN", {
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        }),
+      );
+
+      if (dateKey < todayKey) {
+        button.disabled = true;
+        button.classList.add("is-past");
+      } else if (isBooked) {
+        button.disabled = true;
+        button.classList.add("is-booked");
+        button.title = "Already booked";
+      }
+
+      if (isPicked) {
+        button.classList.add("is-selected");
+        button.setAttribute("aria-pressed", "true");
+      }
+
+      button.addEventListener("click", () => toggleCalendarDate(d));
+      eventDateDays.append(button);
+    }
+    updateCalendarSelectedLabel();
+  }
+
+  function openAdminCalendarPicker(maxDates = 4, initialSchedule = []) {
+    if (!eventDateOverlay) return Promise.resolve(null);
+    calendarMaxSelectableDates = maxDates;
+    if (eventDateTitle) {
+      eventDateTitle.textContent =
+        maxDates === 1
+          ? "SELECT DATE (1 MAX)"
+          : `SELECT DATES (UP TO ${maxDates})`;
+    }
+
+    calendarDraftSchedule = initialSchedule
+      .filter((item) => !state.bookedDateKeys.has(item.dateKey))
+      .slice(0, maxDates)
+      .map((item) => ({
+        dateKey: item.dateKey,
+        dateObj: isoToLocalDate(item.dateKey),
+        eventLabel: item.eventLabel || "Wedding",
+      }));
+
+    if (calendarDraftSchedule.length > 0) {
+      const first = calendarDraftSchedule[0].dateObj;
+      calendarViewDate = new Date(first.getFullYear(), first.getMonth(), 1);
+    } else {
+      const todayObj = isoToLocalDate(todayIndia());
+      calendarViewDate = new Date(
+        todayObj.getFullYear(),
+        todayObj.getMonth(),
+        1,
+      );
+    }
+
+    renderCalendarSelectedChips();
+    renderEventCalendar();
+    eventDateOverlay.classList.remove("hidden");
+    eventDateOverlay.setAttribute("aria-hidden", "false");
+
+    // Refresh booked dates in the background without delaying the modal
+    fetchBookedDateKeys().then(() => {
+      calendarDraftSchedule = calendarDraftSchedule.filter(
+        (item) => !state.bookedDateKeys.has(item.dateKey),
+      );
+      renderCalendarSelectedChips();
+      renderEventCalendar();
+    });
+
+    return new Promise((resolve) => {
+      resolveCalendarSelection = resolve;
+    });
+  }
+
+  function closeAdminCalendarPicker(result = null) {
+    eventDateOverlay?.classList.add("hidden");
+    eventDateOverlay?.setAttribute("aria-hidden", "true");
+    if (resolveCalendarSelection) {
+      resolveCalendarSelection(result);
+      resolveCalendarSelection = null;
+    }
+  }
+
+  function renderOfflineScheduleSummary() {
+    const triggerText = $("offline-date-trigger-text");
+    const limitBadge = $("offline-date-limit-badge");
+    const summaryEl = $("offline-schedule-summary");
+    const pkg = getSelectedOfflinePackage();
+    const maxDays = pkg ? getPackageDayRule(pkg.name).maxDays : 4;
+
+    state.offlineSchedule.sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+
+    if (limitBadge) {
+      limitBadge.textContent = `${state.offlineSchedule.length}/${maxDays} max`;
+    }
+
+    if (triggerText) {
+      if (state.offlineSchedule.length === 0) {
+        triggerText.textContent =
+          maxDays === 1 ? "Select event date…" : "Select event date(s)…";
+      } else if (state.offlineSchedule.length === 1) {
+        triggerText.textContent = formatScheduleLine(
+          state.offlineSchedule[0],
+          "short",
+        );
+      } else {
+        triggerText.textContent = `${state.offlineSchedule.length} dates selected (click to edit)`;
+      }
+    }
+
+    if (!summaryEl) return;
+    summaryEl.replaceChildren();
+    if (state.offlineSchedule.length === 0) {
+      summaryEl.hidden = true;
+      return;
+    }
+
+    summaryEl.hidden = false;
+    state.offlineSchedule.forEach((entry) => {
+      const pill = document.createElement("span");
+      pill.className = "offline-summary-pill";
+      pill.append(
+        makeText("strong", "", formatIsoDate(entry.dateKey, "short")),
+        makeText("em", "", entry.eventLabel || "Wedding"),
+      );
+      summaryEl.append(pill);
+    });
+  }
+
+  eventDateMonth?.addEventListener("change", () => {
+    calendarViewDate.setMonth(Number(eventDateMonth.value));
+    renderEventCalendar();
+  });
+  eventDateYear?.addEventListener("change", () => {
+    calendarViewDate.setFullYear(Number(eventDateYear.value));
+    renderEventCalendar();
+  });
+  $("event-date-prev")?.addEventListener("click", () => {
+    const todayObj = isoToLocalDate(todayIndia());
+    const previous = new Date(
+      calendarViewDate.getFullYear(),
+      calendarViewDate.getMonth() - 1,
+      1,
+    );
+    if (
+      previous.getFullYear() < todayObj.getFullYear() ||
+      (previous.getFullYear() === todayObj.getFullYear() &&
+        previous.getMonth() < todayObj.getMonth())
+    )
+      return;
+    calendarViewDate = previous;
+    renderEventCalendar();
+  });
+  $("event-date-next")?.addEventListener("click", () => {
+    const todayYear = Number(todayIndia().slice(0, 4));
+    if (
+      calendarViewDate.getFullYear() >= todayYear + 10 &&
+      calendarViewDate.getMonth() === 11
+    )
+      return;
+    calendarViewDate = new Date(
+      calendarViewDate.getFullYear(),
+      calendarViewDate.getMonth() + 1,
+      1,
+    );
+    renderEventCalendar();
+  });
+  $("event-date-edit")?.addEventListener("click", () =>
+    eventDateMonth?.focus(),
+  );
+  $("event-date-cancel")?.addEventListener("click", () =>
+    closeAdminCalendarPicker(null),
+  );
+  $("event-date-confirm")?.addEventListener("click", () => {
+    if (calendarDraftSchedule.length === 0) {
+      if (eventDateSelectedLabel) {
+        eventDateSelectedLabel.textContent = "Select at least one date";
+      }
+      return;
+    }
+    sortCalendarDraft();
+    closeAdminCalendarPicker(
+      calendarDraftSchedule.map((item) => ({
+        dateKey: item.dateKey,
+        date: item.dateKey,
+        eventLabel: item.eventLabel,
+      })),
+    );
+  });
+  eventDateOverlay?.addEventListener("click", (event) => {
+    if (event.target === eventDateOverlay) closeAdminCalendarPicker(null);
+  });
+
+  /* --------------------------------------------------------------------------
+     Booking financials & receipt formatting
+     -------------------------------------------------------------------------- */
   function collectedAmount(booking) {
     if (booking.amountPaid !== undefined && booking.amountPaid !== null)
       return Number(booking.amountPaid) || 0;
@@ -191,6 +726,9 @@
       pkg.name || booking.packageName || "Photography Package";
     const total = Number(booking.price || 0);
     const travelCharge = Number(booking.travelCharge || 0);
+    const extraDaysCount = Number(booking.extraDaysCount || 0);
+    const extraDayRate = Number(booking.extraDayRate || 0);
+    const extraDaysCharge = Number(booking.extraDaysCharge || 0);
     const hasTravelDistance =
       booking.travelDistanceKm !== undefined &&
       booking.travelDistanceKm !== null &&
@@ -199,9 +737,17 @@
       booking.basePackagePrice !== undefined &&
       booking.basePackagePrice !== null
         ? Number(booking.basePackagePrice)
-        : Math.max(total - travelCharge, 0);
+        : Math.max(total - travelCharge - extraDaysCharge, 0);
     const paid = collectedAmount(booking);
     const balance = outstandingBalance(booking);
+
+    const scheduleEntries = getBookingScheduleEntries(booking);
+    const totalDays = scheduleEntries.length || 1;
+    const scheduleLines = scheduleEntries.length
+      ? scheduleEntries.map((entry) =>
+          formatScheduleLine(entry, totalDays > 1 ? "short" : "long"),
+        )
+      : [formatReceiptLongDate(booking.eventDate)];
 
     const statusText =
       balance <= 0
@@ -247,39 +793,48 @@
     ).href;
 
     const ledgerRows = [];
-    if (travelCharge > 0) {
+    const hasItemizedExtras =
+      extraDaysCharge > 0 || travelCharge > 0 || hasTravelDistance;
+
+    if (hasItemizedExtras) {
+      const daysSuffix =
+        totalDays > 1
+          ? ` (${booking.includedDays || totalDays} day${(booking.includedDays || totalDays) > 1 ? "s" : ""} incl.)`
+          : "";
       ledgerRows.push({
-        label: `Base Package - ${packageName}`,
+        label: `Base Package - ${packageName}${daysSuffix}`,
         amount: formatReceiptMoney(basePrice),
       });
-      ledgerRows.push({
-        label: hasTravelDistance
-          ? `Travel Cost (${booking.travelDistanceKm} km one-way)`
-          : "Travel Cost",
-        amount: formatReceiptMoney(travelCharge),
-      });
-      ledgerRows.push({
-        label: "Total Booking Price",
-        amount: formatReceiptMoney(total),
-        strong: true,
-      });
-    } else if (hasTravelDistance) {
-      ledgerRows.push({
-        label: `Base Package - ${packageName}`,
-        amount: formatReceiptMoney(basePrice),
-      });
-      ledgerRows.push({
-        label: `Travel Cost (Free within 25 km; ${booking.travelDistanceKm} km one-way)`,
-        amount: formatReceiptMoney(0),
-      });
+      if (extraDaysCharge > 0) {
+        const rateNote =
+          extraDayRate > 0 ? ` × ${formatReceiptMoney(extraDayRate)}` : "";
+        ledgerRows.push({
+          label: `Additional Coverage (${extraDaysCount || 1} extra day${extraDaysCount > 1 ? "s" : ""}${rateNote})`,
+          amount: formatReceiptMoney(extraDaysCharge),
+        });
+      }
+      if (travelCharge > 0) {
+        ledgerRows.push({
+          label: hasTravelDistance
+            ? `Travel Cost (${booking.travelDistanceKm} km one-way)`
+            : "Travel Cost",
+          amount: formatReceiptMoney(travelCharge),
+        });
+      } else if (hasTravelDistance) {
+        ledgerRows.push({
+          label: `Travel Cost (Free within 25 km; ${booking.travelDistanceKm} km one-way)`,
+          amount: formatReceiptMoney(0),
+        });
+      }
       ledgerRows.push({
         label: "Total Booking Price",
         amount: formatReceiptMoney(total),
         strong: true,
       });
     } else {
+      const daysNote = totalDays > 1 ? ` (${totalDays} Days)` : "";
       ledgerRows.push({
-        label: `Photography Package - ${packageName}`,
+        label: `Photography Package - ${packageName}${daysNote}`,
         amount: formatReceiptMoney(total),
       });
     }
@@ -364,431 +919,81 @@
   <meta charset="UTF-8" />
   <title>Receipt - ${esc(shortCode)}</title>
   <style>
-    @page {
-      size: A4 portrait;
-      margin: 0;
-    }
-    * {
-      box-sizing: border-box;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-    }
-    html, body {
-      margin: 0;
-      padding: 0;
-      background: #ffffff;
-      color: #29211a;
-      font-family: "Open Sans", "Segoe UI", Arial, sans-serif;
-    }
-    body {
-      padding: 6.5mm;
-    }
-    .receipt-paper {
-      display: flex;
-      width: 100%;
-      min-height: 282mm;
-      padding: 4.5px;
-      border: 1.5px solid #312418;
-      border-radius: 8px;
-      background: #ffffff;
-    }
-    .receipt-frame-inner {
-      flex: 1 1 auto;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 18px;
-      width: 100%;
-      padding: 9mm 10mm 7mm;
-      border: 0.9px solid #e1a932;
-      border-radius: 5px;
-      background: #ffffff;
-    }
-    .receipt-header {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 16px;
-      padding-bottom: 14px;
-      border-bottom: 1.5px solid #e1a932;
-    }
-    .receipt-brand {
-      display: flex;
-      align-items: flex-start;
-      gap: 12px;
-      min-width: 0;
-    }
-    .receipt-brand img {
-      width: 46px;
-      height: 46px;
-      flex: 0 0 46px;
-      object-fit: contain;
-    }
-    .receipt-brand-copy p {
-      margin: 0;
-      line-height: 1.3;
-    }
-    .receipt-studio-name {
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: 21px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      color: #312418;
-    }
-    .receipt-studio-tagline {
-      margin-top: 2px;
-      font-family: Georgia, "Times New Roman", serif;
-      font-style: italic;
-      font-size: 13px;
-      color: #a87515;
-    }
-    .receipt-studio-address {
-      margin-top: 3px;
-      font-size: 11px;
-      color: #74695d;
-    }
-    .receipt-meta {
-      text-align: right;
-      flex: 0 0 auto;
-    }
-    .receipt-meta h2 {
-      margin: 0 0 6px;
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: 15px;
-      font-weight: 700;
-      letter-spacing: 0.05em;
-      color: #312418;
-    }
-    .receipt-status-pill {
-      display: inline-block;
-      padding: 3px 11px;
-      border-radius: 999px;
-      font-size: 10.5px;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      margin-bottom: 6px;
-    }
-    .receipt-status-pill.is-paid {
-      background: #eaf5ed;
-      border: 1px solid #c6e4ce;
-      color: #24603c;
-    }
-    .receipt-status-pill.is-partial {
-      background: #fef7e6;
-      border: 1px solid #eed8a6;
-      color: #9e680f;
-    }
-    .receipt-status-pill.is-pending {
-      background: #fff1ef;
-      border: 1px solid #efc4bf;
-      color: #8d2822;
-    }
-    .receipt-meta-code,
-    .receipt-meta-issued {
-      margin: 2px 0 0;
-      font-size: 11px;
-      line-height: 1.35;
-    }
-    .receipt-meta-code {
-      color: #29211a;
-    }
-    .receipt-meta-issued {
-      color: #74695d;
-    }
-    .receipt-note {
-      margin: 12px 0 14px;
-      font-family: Georgia, "Times New Roman", serif;
-      font-style: italic;
-      font-size: 12.5px;
-      color: #74695d;
-    }
-    .receipt-hero-card {
-      display: grid;
-      grid-template-columns: 1fr 240px;
-      align-items: center;
-      gap: 16px;
-      padding: 14px 16px 14px 20px;
-      border: 1px solid #e6dccc;
-      border-left: 4px solid #e1a932;
-      border-radius: 8px;
-      background: #fdfaf4;
-      margin-bottom: 16px;
-    }
-    .receipt-hero-primary {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .receipt-eyebrow {
-      font-size: 10.5px;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      color: #74695d;
-    }
-    .receipt-hero-primary strong {
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: 27px;
-      color: #312418;
-      line-height: 1.15;
-    }
-    .receipt-hero-metrics {
-      padding-left: 14px;
-      border-left: 1px solid #e6dccc;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .receipt-hero-metric {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 11px;
-    }
-    .receipt-hero-metric + .receipt-hero-metric {
-      padding-top: 8px;
-      border-top: 1px solid #ece6dd;
-    }
-    .receipt-hero-metric span {
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      color: #74695d;
-      white-space: nowrap;
-    }
-    .receipt-hero-metric strong {
-      font-size: 13px;
-      color: #29211a;
-      white-space: nowrap;
-    }
-    .receipt-hero-metric strong.is-paid {
-      color: #24603c;
-    }
-    .receipt-hero-metric strong.is-due {
-      color: #a87515;
-    }
-    .receipt-cards-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 14px;
-      margin-bottom: 16px;
-    }
-    .receipt-info-card {
-      padding: 12px 14px;
-      border: 1px solid #e6dccc;
-      border-radius: 7px;
-      background: #fdfaf4;
-    }
-    .receipt-info-card h3 {
-      margin: 0 0 8px;
-      padding-bottom: 6px;
-      border-bottom: 1px solid #ece6dd;
-      font-size: 10.5px;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      color: #a87515;
-    }
-    .receipt-card-heading {
-      margin: 0 0 8px;
-      font-size: 14px;
-      font-weight: 700;
-      color: #312418;
-      line-height: 1.3;
-    }
-    .receipt-card-list {
-      margin: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-    .receipt-card-list > div {
-      display: grid;
-      grid-template-columns: 46px minmax(0, 1fr);
-      gap: 6px;
-      font-size: 11.5px;
-      line-height: 1.4;
-    }
-    .receipt-card-list dt {
-      font-weight: 700;
-      color: #74695d;
-    }
-    .receipt-card-list dd {
-      margin: 0;
-      color: #29211a;
-      overflow-wrap: anywhere;
-    }
-    .receipt-card-list dd.receipt-event-date {
-      font-weight: 700;
-    }
-    .receipt-card-list dd.receipt-ref-id {
-      font-size: 10.5px;
-      color: #8c8276;
-    }
-    .receipt-section {
-      margin-bottom: 16px;
-    }
-    .receipt-section-title {
-      margin: 0 0 8px;
-      padding-bottom: 5px;
-      border-bottom: 1px solid #e6dccc;
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      color: #a87515;
-    }
-    .receipt-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12px;
-    }
-    .receipt-table th,
-    .receipt-table td {
-      padding: 7px 10px;
-      text-align: left;
-      border-bottom: 1px solid #ece6dd;
-      vertical-align: top;
-    }
-    .receipt-table th.is-right,
-    .receipt-table td.is-right {
-      text-align: right;
-      white-space: nowrap;
-    }
-    .receipt-ledger-table thead th {
-      background: #312418;
-      color: #ffffff;
-      font-size: 10.5px;
-      letter-spacing: 0.06em;
-      border-bottom: 0;
-    }
-    .receipt-ledger-table tbody tr:nth-child(even) {
-      background: #fdfaf4;
-    }
-    .receipt-ledger-table tbody td.is-strong {
-      font-weight: 700;
-      color: #312418;
-    }
-    .receipt-ledger-table tbody td.is-paid-value {
-      font-weight: 700;
-      color: #24603c;
-    }
-    .receipt-balance-row td {
-      background: #f7f1e5;
-      border-top: 1px solid #e6dccc;
-      border-bottom: 1px solid #e6dccc;
-      font-weight: 700;
-      color: #312418;
-      padding: 9px 10px;
-    }
-    .receipt-balance-row td.is-right {
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: 14px;
-    }
-    .receipt-balance-row td.is-paid {
-      color: #24603c;
-    }
-    .receipt-balance-row td.is-due {
-      color: #a87515;
-    }
-    .receipt-history-table thead th {
-      background: #f7f1e5;
-      color: #312418;
-      font-size: 10.5px;
-      letter-spacing: 0.05em;
-      border-top: 1px solid #e6dccc;
-      border-bottom: 1px solid #e6dccc;
-    }
-    .receipt-history-table tbody tr:nth-child(even) {
-      background: #fdfaf4;
-    }
-    .receipt-history-table .col-num {
-      width: 28px;
-      color: #74695d;
-    }
-    .receipt-history-table td.col-method {
-      font-weight: 700;
-      color: #312418;
-    }
-    .receipt-history-table td.col-ref {
-      color: #74695d;
-      overflow-wrap: anywhere;
-    }
-    .receipt-history-table td.col-amount {
-      font-weight: 700;
-    }
-    .receipt-signoff-row {
-      display: flex;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: 20px;
-      padding-top: 14px;
-      border-top: 1.2px solid #e1a932;
-    }
-    .receipt-terms-col {
-      flex: 1 1 auto;
-      max-width: 340px;
-    }
-    .receipt-terms-col h4 {
-      margin: 0 0 6px;
-      font-size: 10.5px;
-      font-weight: 700;
-      letter-spacing: 0.07em;
-      color: #a87515;
-    }
-    .receipt-terms-col p {
-      margin: 0;
-      font-size: 11px;
-      line-height: 1.45;
-      color: #74695d;
-    }
-    .receipt-contact-line {
-      margin-top: 8px !important;
-      font-weight: 700;
-      color: #312418 !important;
-    }
-    .receipt-site-line {
-      margin-top: 2px !important;
-      color: #a87515 !important;
-    }
-    .receipt-signature-block {
-      flex: 0 0 220px;
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      text-align: right;
-      gap: 3px;
-    }
-    .receipt-signature-img {
-      width: 142px;
-      max-width: 100%;
-      height: auto;
-      max-height: 54px;
-      object-fit: contain;
-    }
-    .receipt-signature-rule {
-      width: 100%;
-      height: 1px;
-      background: #e6dccc;
-      margin: 2px 0 3px;
-    }
-    .receipt-signature-block strong {
-      font-size: 12.5px;
-      color: #312418;
-    }
-    .receipt-signature-caption {
-      color: #74695d;
-      font-size: 10.5px;
-    }
-    .receipt-page-footer {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-top: 16px;
-      padding-top: 8px;
-      border-top: 1px solid #ece6dd;
-      font-size: 10.5px;
-      color: #93887c;
-    }
+    @page { size: A4 portrait; margin: 0; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    html, body { margin: 0; padding: 0; background: #ffffff; color: #29211a; font-family: "Open Sans", "Segoe UI", Arial, sans-serif; }
+    body { padding: 6.5mm; }
+    .receipt-paper { display: flex; width: 100%; min-height: 282mm; padding: 4.5px; border: 1.5px solid #312418; border-radius: 8px; background: #ffffff; }
+    .receipt-frame-inner { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: space-between; gap: 18px; width: 100%; padding: 9mm 10mm 7mm; border: 0.9px solid #e1a932; border-radius: 5px; background: #ffffff; }
+    .receipt-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-bottom: 14px; border-bottom: 1.5px solid #e1a932; }
+    .receipt-brand { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+    .receipt-brand img { width: 46px; height: 46px; flex: 0 0 46px; object-fit: contain; }
+    .receipt-brand-copy p { margin: 0; line-height: 1.3; }
+    .receipt-studio-name { font-family: Georgia, "Times New Roman", serif; font-size: 21px; font-weight: 700; letter-spacing: 0.04em; color: #312418; }
+    .receipt-studio-tagline { margin-top: 2px; font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: 13px; color: #a87515; }
+    .receipt-studio-address { margin-top: 3px; font-size: 11px; color: #74695d; }
+    .receipt-meta { text-align: right; flex: 0 0 auto; }
+    .receipt-meta h2 { margin: 0 0 6px; font-family: Georgia, "Times New Roman", serif; font-size: 15px; font-weight: 700; letter-spacing: 0.05em; color: #312418; }
+    .receipt-status-pill { display: inline-block; padding: 3px 11px; border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 6px; }
+    .receipt-status-pill.is-paid { background: #eaf5ed; border: 1px solid #c6e4ce; color: #24603c; }
+    .receipt-status-pill.is-partial { background: #fef7e6; border: 1px solid #eed8a6; color: #9e680f; }
+    .receipt-status-pill.is-pending { background: #fff1ef; border: 1px solid #efc4bf; color: #8d2822; }
+    .receipt-meta-code, .receipt-meta-issued { margin: 2px 0 0; font-size: 11px; line-height: 1.35; }
+    .receipt-meta-code { color: #29211a; }
+    .receipt-meta-issued { color: #74695d; }
+    .receipt-note { margin: 12px 0 14px; font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: 12.5px; color: #74695d; }
+    .receipt-hero-card { display: grid; grid-template-columns: 1fr 240px; align-items: center; gap: 16px; padding: 14px 16px 14px 20px; border: 1px solid #e6dccc; border-left: 4px solid #e1a932; border-radius: 8px; background: #fdfaf4; margin-bottom: 16px; }
+    .receipt-hero-primary { display: flex; flex-direction: column; gap: 4px; }
+    .receipt-eyebrow { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; color: #74695d; }
+    .receipt-hero-primary strong { font-family: Georgia, "Times New Roman", serif; font-size: 27px; color: #312418; line-height: 1.15; }
+    .receipt-hero-metrics { padding-left: 14px; border-left: 1px solid #e6dccc; display: flex; flex-direction: column; gap: 8px; }
+    .receipt-hero-metric { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 11px; }
+    .receipt-hero-metric + .receipt-hero-metric { padding-top: 8px; border-top: 1px solid #ece6dd; }
+    .receipt-hero-metric span { font-weight: 700; letter-spacing: 0.04em; color: #74695d; white-space: nowrap; }
+    .receipt-hero-metric strong { font-size: 13px; color: #29211a; white-space: nowrap; }
+    .receipt-hero-metric strong.is-paid { color: #24603c; }
+    .receipt-hero-metric strong.is-due { color: #a87515; }
+    .receipt-cards-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+    .receipt-info-card { padding: 12px 14px; border: 1px solid #e6dccc; border-radius: 7px; background: #fdfaf4; }
+    .receipt-info-card h3 { margin: 0 0 8px; padding-bottom: 6px; border-bottom: 1px solid #ece6dd; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; color: #a87515; }
+    .receipt-card-heading { margin: 0 0 8px; font-size: 14px; font-weight: 700; color: #312418; line-height: 1.3; }
+    .receipt-card-list { margin: 0; display: flex; flex-direction: column; gap: 5px; }
+    .receipt-card-list > div { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 6px; font-size: 11.5px; line-height: 1.4; }
+    .receipt-card-list dt { font-weight: 700; color: #74695d; }
+    .receipt-card-list dd { margin: 0; color: #29211a; overflow-wrap: anywhere; }
+    .receipt-card-list dd.receipt-event-date { font-weight: 700; }
+    .receipt-card-list dd.receipt-ref-id { font-size: 10.5px; color: #8c8276; }
+    .receipt-section { margin-bottom: 16px; }
+    .receipt-section-title { margin: 0 0 8px; padding-bottom: 5px; border-bottom: 1px solid #e6dccc; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: #a87515; }
+    .receipt-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .receipt-table th, .receipt-table td { padding: 7px 10px; text-align: left; border-bottom: 1px solid #ece6dd; vertical-align: top; }
+    .receipt-table th.is-right, .receipt-table td.is-right { text-align: right; white-space: nowrap; }
+    .receipt-ledger-table thead th { background: #312418; color: #ffffff; font-size: 10.5px; letter-spacing: 0.06em; border-bottom: 0; }
+    .receipt-ledger-table tbody tr:nth-child(even) { background: #fdfaf4; }
+    .receipt-ledger-table tbody td.is-strong { font-weight: 700; color: #312418; }
+    .receipt-ledger-table tbody td.is-paid-value { font-weight: 700; color: #24603c; }
+    .receipt-balance-row td { background: #f7f1e5; border-top: 1px solid #e6dccc; border-bottom: 1px solid #e6dccc; font-weight: 700; color: #312418; padding: 9px 10px; }
+    .receipt-balance-row td.is-right { font-family: Georgia, "Times New Roman", serif; font-size: 14px; }
+    .receipt-balance-row td.is-paid { color: #24603c; }
+    .receipt-balance-row td.is-due { color: #a87515; }
+    .receipt-history-table thead th { background: #f7f1e5; color: #312418; font-size: 10.5px; letter-spacing: 0.05em; border-top: 1px solid #e6dccc; border-bottom: 1px solid #e6dccc; }
+    .receipt-history-table tbody tr:nth-child(even) { background: #fdfaf4; }
+    .receipt-history-table .col-num { width: 28px; color: #74695d; }
+    .receipt-history-table td.col-method { font-weight: 700; color: #312418; }
+    .receipt-history-table td.col-ref { color: #74695d; overflow-wrap: anywhere; }
+    .receipt-history-table td.col-amount { font-weight: 700; }
+    .receipt-signoff-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding-top: 14px; border-top: 1.2px solid #e1a932; }
+    .receipt-terms-col { flex: 1 1 auto; max-width: 340px; }
+    .receipt-terms-col h4 { margin: 0 0 6px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.07em; color: #a87515; }
+    .receipt-terms-col p { margin: 0; font-size: 11px; line-height: 1.45; color: #74695d; }
+    .receipt-contact-line { margin-top: 8px !important; font-weight: 700; color: #312418 !important; }
+    .receipt-site-line { margin-top: 2px !important; color: #a87515 !important; }
+    .receipt-signature-block { flex: 0 0 220px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; gap: 3px; }
+    .receipt-signature-img { width: 142px; max-width: 100%; height: auto; max-height: 54px; object-fit: contain; }
+    .receipt-signature-rule { width: 100%; height: 1px; background: #e6dccc; margin: 2px 0 3px; }
+    .receipt-signature-block strong { font-size: 12.5px; color: #312418; }
+    .receipt-signature-caption { color: #74695d; font-size: 10.5px; }
+    .receipt-page-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding-top: 8px; border-top: 1px solid #ece6dd; font-size: 10.5px; color: #93887c; }
   </style>
 </head>
 <body>
@@ -801,7 +1006,7 @@
             <div class="receipt-brand-copy">
               <p class="receipt-studio-name">RADHA RANI STUDIO</p>
               <p class="receipt-studio-tagline">Wedding Photography &amp; Cinematography</p>
-              <p class="receipt-studio-address">Vishukiya, Ratanpura, Mau, Uttar Pradesh 221706</p>
+              <p class="receipt-studio-address">37A, Vishukiya, Ratanpura, Mau, Uttar Pradesh 221706</p>
             </div>
           </div>
 
@@ -839,18 +1044,9 @@
             <h3>CLIENT DETAILS</h3>
             <p class="receipt-card-heading">${esc(client.name || "Customer")}</p>
             <dl class="receipt-card-list">
-              <div>
-                <dt>Email:</dt>
-                <dd>${esc(client.email || "Not provided")}</dd>
-              </div>
-              <div>
-                <dt>Mobile:</dt>
-                <dd>${esc(client.phoneNumber || "Not provided")}</dd>
-              </div>
-              <div>
-                <dt>Ref ID:</dt>
-                <dd class="receipt-ref-id">${esc(rawReceiptId)}</dd>
-              </div>
+              <div><dt>Email:</dt><dd>${esc(client.email || "Not provided")}</dd></div>
+              <div><dt>Mobile:</dt><dd>${esc(client.phoneNumber || "Not provided")}</dd></div>
+              <div><dt>Ref ID:</dt><dd class="receipt-ref-id">${esc(rawReceiptId)}</dd></div>
             </dl>
           </div>
 
@@ -859,13 +1055,10 @@
             <p class="receipt-card-heading">${esc(packageName)}</p>
             <dl class="receipt-card-list">
               <div>
-                <dt>Date:</dt>
-                <dd class="receipt-event-date">${esc(formatReceiptLongDate(booking.eventDate))}</dd>
+                <dt>${scheduleLines.length > 1 ? "Dates:" : "Date:"}</dt>
+                <dd class="receipt-event-date">${scheduleLines.map((line) => `<div>${esc(line)}</div>`).join("")}</dd>
               </div>
-              <div>
-                <dt>Venue:</dt>
-                <dd>${esc(venue)}</dd>
-              </div>
+              <div><dt>Venue:</dt><dd>${esc(venue)}</dd></div>
             </dl>
           </div>
         </div>
@@ -874,10 +1067,7 @@
           <h3 class="receipt-section-title">PAYMENT SUMMARY</h3>
           <table class="receipt-table receipt-ledger-table">
             <thead>
-              <tr>
-                <th>DESCRIPTION</th>
-                <th class="is-right">AMOUNT</th>
-              </tr>
+              <tr><th>DESCRIPTION</th><th class="is-right">AMOUNT</th></tr>
             </thead>
             <tbody>${ledgerHtml}</tbody>
             <tfoot>
@@ -896,17 +1086,10 @@
         <div class="receipt-signoff-row">
           <div class="receipt-terms-col">
             <h4>TERMS &amp; STUDIO CONTACT</h4>
-            <p>
-              Please contact Radha Rani Studio if any detail needs correction.
-              Event schedule, coverage timings, and venue logistics should be
-              confirmed directly with the studio.
-            </p>
-            <p class="receipt-contact-line">
-              +91 7458006822 &nbsp;|&nbsp; radharanistudio2026@gmail.com
-            </p>
+            <p>Please contact Radha Rani Studio if any detail needs correction. Event schedule, coverage timings, and venue logistics should be confirmed directly with the studio.</p>
+            <p class="receipt-contact-line">+91 7458006822 &nbsp;|&nbsp; radharanistudio2026@gmail.com</p>
             <p class="receipt-site-line">https://radharanistudio.in</p>
           </div>
-
           <div class="receipt-signature-block">
             <img src="${esc(signatureUrl)}" alt="Authorized Signature" class="receipt-signature-img" onerror="this.style.display='none'" />
             <div class="receipt-signature-rule"></div>
@@ -914,7 +1097,6 @@
             <span class="receipt-signature-caption">Authorized Signatory, Radha Rani Studio</span>
           </div>
         </div>
-
         <footer class="receipt-page-footer">
           <span>Page 1 of 1</span>
           <span>Radha Rani Studio &nbsp;|&nbsp; Official Payment Receipt</span>
@@ -923,9 +1105,7 @@
     </div>
   </div>
   <script>
-    window.onload = function () {
-      setTimeout(function () { window.print(); }, 300);
-    };
+    window.onload = function () { setTimeout(function () { window.print(); }, 300); };
   </script>
 </body>
 </html>`);
@@ -1000,7 +1180,28 @@
         ),
       );
       addCell(row, pkg.name || "Package unavailable");
-      addCell(row, date(booking.eventDate));
+
+      const scheduleEntries = getBookingScheduleEntries(booking);
+      const datesStack = document.createElement("div");
+      datesStack.className = "event-dates-stack";
+      if (scheduleEntries.length) {
+        scheduleEntries.forEach((entry) => {
+          const line = document.createElement("span");
+          line.className = "event-date-line";
+          line.textContent = formatIsoDate(entry.dateKey, "short");
+          if (
+            entry.eventLabel &&
+            !/^event day$/i.test(entry.eventLabel) &&
+            !/^day \d+$/i.test(entry.eventLabel)
+          ) {
+            line.append(makeText("span", "event-date-tag", entry.eventLabel));
+          }
+          datesStack.append(line);
+        });
+      } else {
+        datesStack.textContent = "—";
+      }
+      addCell(row, datesStack, "event-dates-cell");
 
       const eventLocation = booking.eventLocation || {};
       const locationBlock = document.createElement("div");
@@ -1030,18 +1231,22 @@
       const priceBlock = document.createElement("div");
       priceBlock.append(makeText("span", "", money(booking.price)));
       const travelCharge = Number(booking.travelCharge || 0);
-      if (travelCharge > 0) {
+      const extraDaysCharge = Number(booking.extraDaysCharge || 0);
+      if (travelCharge > 0 || extraDaysCharge > 0) {
         const basePrice =
           booking.basePackagePrice !== undefined &&
           booking.basePackagePrice !== null
             ? Number(booking.basePackagePrice)
-            : Math.max((Number(booking.price) || 0) - travelCharge, 0);
+            : Math.max(
+                (Number(booking.price) || 0) - travelCharge - extraDaysCharge,
+                0,
+              );
+        const parts = [`Pkg ${money(basePrice)}`];
+        if (extraDaysCharge > 0)
+          parts.push(`Extra days ${money(extraDaysCharge)}`);
+        if (travelCharge > 0) parts.push(`Travel ${money(travelCharge)}`);
         priceBlock.append(
-          makeText(
-            "small",
-            "payment-choice-note",
-            `Pkg ${money(basePrice)} + Travel ${money(travelCharge)}`,
-          ),
+          makeText("small", "payment-choice-note", parts.join(" + ")),
         );
       }
       addCell(row, priceBlock);
@@ -1056,13 +1261,14 @@
         makeText("span", `status status-${paymentStatus}`, statusLabel),
       );
       if (booking.initialPaymentChoice) {
+        const advPct = booking.advancePercentage || DEFAULT_ADVANCE_PERCENTAGE;
         paymentBlock.append(
           makeText(
             "small",
             "payment-choice-note",
             booking.initialPaymentChoice === "full"
               ? "Full payment chosen"
-              : "20% advance chosen",
+              : `${advPct}% advance chosen`,
           ),
         );
       }
@@ -1334,22 +1540,37 @@
     if (rawManual !== "") {
       const parsed = Number(rawManual);
       if (Number.isFinite(parsed) && parsed >= 0) {
-        return { amount: parsed, isManual: true };
+        return { amount: roundMoney(parsed), isManual: true };
       }
     }
     if (state.offlineTravel?.available) {
       return {
-        amount: Number(state.offlineTravel.travelCharge || 0),
+        amount: roundMoney(state.offlineTravel.travelCharge || 0),
         isManual: false,
       };
     }
     return { amount: 0, isManual: false };
   }
 
+  function getEffectiveOfflineExtraDaysCharge(pkg) {
+    const rawManual = String(
+      $("offline-extra-days-charge")?.value ?? "",
+    ).trim();
+    if (rawManual !== "") {
+      const parsed = Number(rawManual);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        return roundMoney(parsed);
+      }
+    }
+    if (!pkg) return 0;
+    const rule = getPackageDayRule(pkg.name);
+    const totalDays = Math.max(1, state.offlineSchedule.length || 1);
+    const extraDays = Math.max(totalDays - (rule.includedDays || 1), 0);
+    return roundMoney(extraDays * (rule.extraDayRate || 0));
+  }
+
   function updateOfflinePricePreview() {
-    const pkg = state.packages.find(
-      (item) => item._id === $("offline-package").value,
-    );
+    const pkg = getSelectedOfflinePackage();
     const { amount: travelCharge, isManual } = getEffectiveOfflineTravel();
     const travelPreviewEl = $("offline-travel-preview");
     if (travelPreviewEl) {
@@ -1366,21 +1587,29 @@
       $("offline-balance-due").textContent = "—";
       return;
     }
-    const basePrice = Number(pkg.price) || 0;
-    const totalPrice = basePrice + travelCharge;
-    const advance = Math.round((totalPrice * 0.2 + Number.EPSILON) * 100) / 100;
+
+    const basePrice = roundMoney(pkg.price || 0);
+    const extraDaysCharge = getEffectiveOfflineExtraDaysCharge(pkg);
+    const packageSubtotal = roundMoney(basePrice + extraDaysCharge);
+    const totalPrice = roundMoney(packageSubtotal + travelCharge);
+    const advPct = Number(
+      state.offlineTravel?.pricing?.advancePercentage ??
+        DEFAULT_ADVANCE_PERCENTAGE,
+    );
+    const advance = roundMoney((totalPrice * advPct) / 100);
     const paymentChoice = $("offline-payment-choice").value || "advance";
     const initialPaymentAmount =
       paymentChoice === "full" ? totalPrice : advance;
-    $("offline-package-price").textContent = money(basePrice);
+
+    $("offline-package-price").textContent = money(packageSubtotal);
     $("offline-initial-payment-label").textContent =
       paymentChoice === "full"
         ? "Full payment received now"
-        : "20% advance received now";
+        : `${advPct}% advance received now`;
     $("offline-initial-payment-amount").textContent =
       money(initialPaymentAmount);
     $("offline-balance-due").textContent = money(
-      Math.max(totalPrice - initialPaymentAmount, 0),
+      Math.max(roundMoney(totalPrice - initialPaymentAmount), 0),
     );
   }
 
@@ -1405,6 +1634,8 @@
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            packageId: $("offline-package")?.value || undefined,
+            dayCount: Math.max(1, state.offlineSchedule.length || 1),
             pinCode,
             locality: String($("offline-locality")?.value || "").trim(),
             district: String($("offline-district")?.value || "").trim(),
@@ -1439,10 +1670,14 @@
 
   function closeOfflineModal() {
     clearTimeout(offlineTravelTimer);
+    closeAdminCalendarPicker(null);
     state.offlineTravel = null;
+    state.offlineSchedule = [];
     $("offline-booking-modal").hidden = true;
     $("offline-booking-form").reset();
     setFeedback("", "offline-booking-feedback");
+    setOfflineDateFeedback("");
+    renderOfflineScheduleSummary();
     setOfflineTravelStatus(
       "",
       "Enter a 6-digit PIN code to auto-calculate travel cost (free up to 25 km, ₹12.50/km each way beyond 25 km).",
@@ -1453,17 +1688,20 @@
   async function openOfflineModal() {
     clearTimeout(offlineTravelTimer);
     state.offlineTravel = null;
+    state.offlineSchedule = [];
     setFeedback("", "offline-booking-feedback");
+    setOfflineDateFeedback("");
     $("offline-booking-form").reset();
-    $("offline-event-date").min = todayIndia();
     $("offline-payment-choice").value = "advance";
+    renderOfflineScheduleSummary();
     setOfflineTravelStatus(
       "",
       "Enter a 6-digit PIN code to auto-calculate travel cost (free up to 25 km, ₹12.50/km each way beyond 25 km).",
     );
     $("offline-booking-modal").hidden = false;
     try {
-      await loadPackagesForOfflineForm();
+      await Promise.all([loadPackagesForOfflineForm(), fetchBookedDateKeys()]);
+      renderOfflineScheduleSummary();
       updateOfflinePricePreview();
       $("offline-customer-name").focus();
     } catch (error) {
@@ -1564,6 +1802,11 @@
         location.state,
         location.pinCode,
         location.landmark,
+        ...getBookingScheduleEntries(booking).flatMap((entry) => [
+          entry.dateKey,
+          formatIsoDate(entry.dateKey, "short"),
+          entry.eventLabel,
+        ]),
       ];
       return values.some((value) =>
         String(value || "")
@@ -1592,12 +1835,44 @@
   $("offline-booking-modal").addEventListener("click", (event) => {
     if (event.target === $("offline-booking-modal")) closeOfflineModal();
   });
-  $("offline-package").addEventListener("change", updateOfflinePricePreview);
+
+  $("offline-open-calendar-btn")?.addEventListener("click", async () => {
+    setOfflineDateFeedback("");
+    const pkg = getSelectedOfflinePackage();
+    const maxDays = pkg ? getPackageDayRule(pkg.name).maxDays : 4;
+    const pickedSchedule = await openAdminCalendarPicker(
+      maxDays,
+      state.offlineSchedule,
+    );
+    if (!pickedSchedule) return;
+    state.offlineSchedule = pickedSchedule;
+    renderOfflineScheduleSummary();
+    updateOfflinePricePreview();
+  });
+
+  $("offline-package").addEventListener("change", () => {
+    const pkg = getSelectedOfflinePackage();
+    const maxDays = pkg ? getPackageDayRule(pkg.name).maxDays : 4;
+    if (state.offlineSchedule.length > maxDays) {
+      setOfflineDateFeedback(
+        `This package allows up to ${maxDays} date(s). Re-open the calendar to adjust your selection.`,
+      );
+    } else {
+      setOfflineDateFeedback("");
+    }
+    renderOfflineScheduleSummary();
+    updateOfflinePricePreview();
+  });
+
   $("offline-payment-choice").addEventListener(
     "change",
     updateOfflinePricePreview,
   );
   $("offline-travel-charge")?.addEventListener(
+    "input",
+    updateOfflinePricePreview,
+  );
+  $("offline-extra-days-charge")?.addEventListener(
     "input",
     updateOfflinePricePreview,
   );
@@ -1616,12 +1891,33 @@
   $("offline-booking-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!event.currentTarget.reportValidity()) return;
+
+    if (state.offlineSchedule.length === 0) {
+      setOfflineDateFeedback("Please select at least one event date.");
+      $("offline-open-calendar-btn")?.focus();
+      return;
+    }
+
+    const selectedPkg = getSelectedOfflinePackage();
+    const maxDays = selectedPkg
+      ? getPackageDayRule(selectedPkg.name).maxDays
+      : 4;
+    if (state.offlineSchedule.length > maxDays) {
+      setOfflineDateFeedback(
+        `This package allows up to ${maxDays} date(s). Open the calendar and remove extra dates before saving.`,
+      );
+      return;
+    }
+
+    state.offlineSchedule.sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+
     const submitButton = $("save-offline-booking");
     submitButton.disabled = true;
     setFeedback(
-      "Saving offline booking and reserving the date…",
+      `Saving offline booking and reserving ${state.offlineSchedule.length > 1 ? `${state.offlineSchedule.length} dates` : "the date"}…`,
       "offline-booking-feedback",
     );
+
     const formData = new FormData(event.currentTarget);
     const eventLocation = {
       venueName: String(formData.get("venueName") || "").trim(),
@@ -1633,12 +1929,18 @@
       landmark: String(formData.get("landmark") || "").trim(),
       country: "India",
     };
+
     const payload = {
       customerName: String(formData.get("customerName") || "").trim(),
       phoneNumber: String(formData.get("phoneNumber") || "").trim(),
       email: String(formData.get("email") || "").trim(),
       packageId: String(formData.get("packageId") || ""),
-      eventDate: String(formData.get("eventDate") || ""),
+      eventDate: state.offlineSchedule[0].dateKey,
+      eventDates: state.offlineSchedule.map((item) => item.dateKey),
+      eventSchedule: state.offlineSchedule.map((item) => ({
+        dateKey: item.dateKey,
+        eventLabel: item.eventLabel,
+      })),
       eventLocation,
       paymentMethod: String(formData.get("paymentMethod") || ""),
       paymentChoice: String(formData.get("paymentChoice") || "advance"),
@@ -1646,9 +1948,17 @@
       adminNotes: String(formData.get("adminNotes") || "").trim(),
       advancePolicyAccepted: formData.get("advancePolicyAccepted") === "on",
     };
+
     const rawTravelOverride = String(formData.get("travelCharge") ?? "").trim();
     if (rawTravelOverride !== "") {
       payload.travelCharge = Number(rawTravelOverride);
+    }
+
+    const rawExtraDaysOverride = String(
+      formData.get("extraDaysCharge") ?? "",
+    ).trim();
+    if (rawExtraDaysOverride !== "") {
+      payload.extraDaysCharge = Number(rawExtraDaysOverride);
     }
 
     try {
@@ -1737,10 +2047,13 @@
   });
 
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      if (!$("offline-booking-modal").hidden) closeOfflineModal();
-      if (!$("payment-modal").hidden) closePaymentModal();
+    if (event.key !== "Escape") return;
+    if (eventDateOverlay && !eventDateOverlay.classList.contains("hidden")) {
+      closeAdminCalendarPicker(null);
+      return;
     }
+    if (!$("offline-booking-modal").hidden) closeOfflineModal();
+    if (!$("payment-modal").hidden) closePaymentModal();
   });
 
   if (token() && localStorage.getItem("userRole") === "admin") {
