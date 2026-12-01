@@ -379,6 +379,7 @@ function escapeFeedbackHtml(value) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 }
+const R2_IMAGES_BASE = "https://media.radharanistudio.in/images";
 
 function buildFeedbackSlideMarkup(item, index) {
   const rating = Math.min(5, Math.max(1, Number(item.rating) || 5));
@@ -388,11 +389,11 @@ function buildFeedbackSlideMarkup(item, index) {
       : '<i class="fa-regular fa-star"></i>',
   ).join("");
   const mainImages = [
-    "images/image3.jpg",
-    "images/image10.jpg",
-    "images/image5.jpg",
-    "images/image6.jpg",
-    "images/image8.jpg",
+    `${R2_IMAGES_BASE}/image3.jpg`,
+    `${R2_IMAGES_BASE}/image10.jpg`,
+    `${R2_IMAGES_BASE}/image5.jpg`,
+    `${R2_IMAGES_BASE}/image6.jpg`,
+    `${R2_IMAGES_BASE}/image8.jpg`,
   ];
   const mainImg = mainImages[index % mainImages.length];
 
@@ -407,12 +408,12 @@ function buildFeedbackSlideMarkup(item, index) {
       <div class="main-image feed-image">
         <img src="${mainImg}" alt="Wedding photography by Radha Rani Studio" />
       </div>
-      <div class="image3 feed-image"><img src="images/image3.jpg" alt="" /></div>
-      <div class="image4 feed-image"><img src="images/image4.jpg" alt="" /></div>
-      <div class="image10 feed-image"><img src="images/image10.jpg" alt="" /></div>
-      <div class="image11 feed-image"><img src="images/image11.jpg" alt="" /></div>
-      <div class="image6 feed-image"><img src="images/image6.jpg" alt="" /></div>
-      <div class="image9 feed-image"><img src="images/image9.jpg" alt="" /></div>
+      <div class="image3 feed-image"><img src="${R2_IMAGES_BASE}/image3.jpg" alt="" /></div>
+      <div class="image4 feed-image"><img src="${R2_IMAGES_BASE}/image4.jpg" alt="" /></div>
+      <div class="image10 feed-image"><img src="${R2_IMAGES_BASE}/image10.jpg" alt="" /></div>
+      <div class="image11 feed-image"><img src="${R2_IMAGES_BASE}/image11.jpg" alt="" /></div>
+      <div class="image6 feed-image"><img src="${R2_IMAGES_BASE}/image6.jpg" alt="" /></div>
+      <div class="image9 feed-image"><img src="${R2_IMAGES_BASE}/image9.jpg" alt="" /></div>
     </div>
   `;
 }
@@ -1053,7 +1054,6 @@ sendForgotOtpBtn?.addEventListener("click", async () => {
     setAuthFeedback(forgotFeedback, error.message, "error");
   }
 });
-
 
 // LOGIN
 loginForm?.addEventListener("submit", async (e) => {
