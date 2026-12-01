@@ -44,10 +44,14 @@
     bookedDateKeys: new Set(),
     packageDayRules: DEFAULT_PACKAGE_DAY_RULES,
     offlineSchedule: [],
+    waConversations: [],
+    waActiveId: "",
+    waActiveName: "",
   };
 
   let offlineTravelTimer = null;
   let offlineTravelSeq = 0;
+  let waPollTimer = null;
 
   // Calendar modal state (mirrors index.html / script.js)
   let calendarViewDate = new Date();
@@ -1299,7 +1303,14 @@
         whatsappLink.target = "_blank";
         whatsappLink.rel = "noopener noreferrer";
         whatsappLink.textContent = "WhatsApp ↗";
-        contactActions.append(callLink, whatsappLink);
+        const studioChatBtn = document.createElement("button");
+        studioChatBtn.type = "button";
+        studioChatBtn.className = "contact-btn-link";
+        studioChatBtn.textContent = "Reply via Studio WA";
+        studioChatBtn.addEventListener("click", () =>
+          openWhatsappInbox(whatsappNumber, client.name || ""),
+        );
+        contactActions.append(callLink, whatsappLink, studioChatBtn);
       }
       if (contactActions.childElementCount) contactCell.append(contactActions);
       else contactCell.textContent = "No contact details";
@@ -1497,7 +1508,11 @@
     setFeedback("");
     $("refresh-btn").disabled = true;
     try {
-      await Promise.all([loadSummary(), loadBookings()]);
+      await Promise.all([
+        loadSummary(),
+        loadBookings(),
+        loadWaConversations({ silent: true }),
+      ]);
       $("last-updated").textContent =
         `Updated ${new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit" }).format(new Date())}`;
     } catch (error) {
@@ -1728,6 +1743,231 @@
     setFeedback("", "record-payment-feedback");
   }
 
+  /* --------------------------------------------------------------------------
+     WhatsApp Cloud API Inbox
+     -------------------------------------------------------------------------- */
+  function normalizeWaDigits(raw = "") {
+    const digits = String(raw).replace(/\D/g, "");
+    if (!digits) return "";
+    return digits.startsWith("91") ? digits : `91${digits.replace(/^0/, "")}`;
+  }
+
+  function formatWaTime(value) {
+    if (!value) return "";
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return "";
+    return new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(d);
+  }
+
+  function updateWaUnreadBadge(totalUnread) {
+    const badge = $("wa-unread-badge");
+    if (!badge) return;
+    const count = Number(totalUnread) || 0;
+    badge.textContent = count > 99 ? "99+" : String(count);
+    badge.hidden = count <= 0;
+  }
+
+  function renderWaConversations() {
+    const list = $("wa-conversation-list");
+    if (!list) return;
+    const term = String($("wa-search-input")?.value || "")
+      .trim()
+      .toLowerCase();
+    const filtered = state.waConversations.filter((conv) =>
+      `${conv.customerName} ${conv.waId} ${conv.lastMessage}`
+        .toLowerCase()
+        .includes(term),
+    );
+
+    list.replaceChildren();
+    if (!filtered.length) {
+      list.append(
+        makeText(
+          "p",
+          "wa-empty",
+          term
+            ? "No matching WhatsApp chats."
+            : "No incoming WhatsApp messages yet.",
+        ),
+      );
+      return;
+    }
+
+    filtered.forEach((conv) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `wa-conv-item${conv.waId === state.waActiveId ? " is-active" : ""}`;
+
+      const top = document.createElement("div");
+      top.className = "wa-conv-top";
+      top.append(
+        makeText("span", "wa-conv-name", conv.customerName || `+${conv.waId}`),
+        makeText("span", "wa-conv-time", formatWaTime(conv.lastMessageAt)),
+      );
+
+      const bottom = document.createElement("div");
+      bottom.className = "wa-conv-bottom";
+      const prefix = conv.lastDirection === "outbound" ? "You: " : "";
+      bottom.append(
+        makeText(
+          "span",
+          "wa-conv-preview",
+          `${prefix}${conv.lastMessage || ""}`,
+        ),
+      );
+      if (conv.unreadCount > 0) {
+        bottom.append(
+          makeText("span", "wa-unread-badge", String(conv.unreadCount)),
+        );
+      }
+
+      btn.append(top, bottom);
+      btn.addEventListener("click", () =>
+        selectWaConversation(conv.waId, conv.customerName),
+      );
+      list.append(btn);
+    });
+  }
+
+  async function loadWaConversations({ silent = false } = {}) {
+    try {
+      const response = await api("/whatsapp/admin/conversations");
+      state.waConversations = response.data?.conversations || [];
+      updateWaUnreadBadge(response.totalUnread || 0);
+      renderWaConversations();
+    } catch (error) {
+      if (!silent) setFeedback(error.message, "wa-reply-feedback");
+    }
+  }
+
+  async function selectWaConversation(
+    waId,
+    displayName = "",
+    { silent = false } = {},
+  ) {
+    const cleanId = normalizeWaDigits(waId);
+    if (!cleanId) return;
+
+    const msgBox = $("wa-messages");
+    const wasNearBottom =
+      msgBox.scrollHeight - msgBox.scrollTop - msgBox.clientHeight < 60;
+
+    state.waActiveId = cleanId;
+    state.waActiveName = displayName || `+${cleanId}`;
+    $("wa-inbox-layout")?.classList.add("is-thread-open");
+    $("wa-mobile-back").hidden = false;
+    $("wa-active-name").textContent = state.waActiveName;
+    $("wa-active-meta").textContent = `+${cleanId}`;
+    if (!silent) {
+      setFeedback("", "wa-reply-feedback");
+      msgBox.replaceChildren(makeText("p", "wa-empty", "Loading messages…"));
+    }
+    renderWaConversations();
+
+    try {
+      const response = await api(
+        `/whatsapp/admin/conversations/${encodeURIComponent(cleanId)}/messages`,
+      );
+      const data = response.data || {};
+      const messages = data.messages || [];
+
+      const windowPill = $("wa-window-pill");
+      if (windowPill) {
+        windowPill.hidden = false;
+        windowPill.classList.remove("is-open", "is-closed");
+        if (data.canReplyFreeform) {
+          windowPill.textContent = "24h reply window open";
+          windowPill.classList.add("is-open");
+        } else {
+          windowPill.textContent = "24h window closed";
+          windowPill.classList.add("is-closed");
+        }
+      }
+
+      $("wa-reply-input").disabled = false;
+      $("wa-send-btn").disabled = false;
+
+      msgBox.replaceChildren();
+      if (!messages.length) {
+        msgBox.append(
+          makeText(
+            "p",
+            "wa-empty",
+            "No WhatsApp messages recorded for this number yet. Once this customer messages your studio WhatsApp number, their chat will appear here.",
+          ),
+        );
+      } else {
+        messages.forEach((msg) => {
+          const isOut = msg.direction === "outbound";
+          const bubble = document.createElement("div");
+          bubble.className = `wa-bubble ${isOut ? "wa-bubble-outbound" : "wa-bubble-inbound"}`;
+          bubble.append(document.createTextNode(msg.body || ""));
+          const senderTag = isOut
+            ? msg.senderType === "bot"
+              ? "Auto-bot · "
+              : "Admin · "
+            : "";
+          bubble.append(
+            makeText(
+              "span",
+              "wa-bubble-meta",
+              `${senderTag}${formatWaTime(msg.timestamp)}`,
+            ),
+          );
+          msgBox.append(bubble);
+        });
+        if (!silent || wasNearBottom) {
+          msgBox.scrollTop = msgBox.scrollHeight;
+        }
+      }
+
+      if (!silent) {
+        await loadWaConversations({ silent: true });
+      }
+    } catch (error) {
+      if (!silent) setFeedback(error.message, "wa-reply-feedback");
+    }
+  }
+
+  async function openWhatsappInbox(prefillPhone = "", prefillName = "") {
+    setFeedback("", "wa-reply-feedback");
+    $("whatsapp-inbox-modal").hidden = false;
+    await loadWaConversations();
+
+    if (prefillPhone) {
+      await selectWaConversation(prefillPhone, prefillName);
+    } else if (state.waActiveId) {
+      await selectWaConversation(state.waActiveId, state.waActiveName);
+    }
+
+    clearInterval(waPollTimer);
+    waPollTimer = window.setInterval(() => {
+      if ($("whatsapp-inbox-modal").hidden) return;
+      loadWaConversations({ silent: true });
+      if (state.waActiveId) {
+        selectWaConversation(state.waActiveId, state.waActiveName, {
+          silent: true,
+        });
+      }
+    }, 12000);
+  }
+
+  function closeWhatsappInbox() {
+    clearInterval(waPollTimer);
+    waPollTimer = null;
+    $("whatsapp-inbox-modal").hidden = true;
+    setFeedback("", "wa-reply-feedback");
+  }
+
+  /* --------------------------------------------------------------------------
+     Event listeners
+     -------------------------------------------------------------------------- */
   $("admin-login-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const button = event.currentTarget.querySelector('button[type="submit"]');
@@ -1762,6 +2002,7 @@
 
   $("refresh-btn").addEventListener("click", refresh);
   $("logout-btn").addEventListener("click", () => {
+    closeWhatsappInbox();
     ["token", "userRole", "userName", "userEmail"].forEach((key) =>
       localStorage.removeItem(key),
     );
@@ -2046,10 +2287,65 @@
     }
   });
 
+  $("whatsapp-inbox-btn")?.addEventListener("click", () => openWhatsappInbox());
+  $("close-wa-modal")?.addEventListener("click", closeWhatsappInbox);
+  $("wa-refresh-btn")?.addEventListener("click", () => {
+    loadWaConversations();
+    if (state.waActiveId)
+      selectWaConversation(state.waActiveId, state.waActiveName);
+  });
+  $("wa-mobile-back")?.addEventListener("click", () => {
+    $("wa-inbox-layout")?.classList.remove("is-thread-open");
+  });
+  $("wa-search-input")?.addEventListener("input", renderWaConversations);
+  $("whatsapp-inbox-modal")?.addEventListener("click", (event) => {
+    if (event.target === $("whatsapp-inbox-modal")) closeWhatsappInbox();
+  });
+  $("wa-reply-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!state.waActiveId) return;
+    const input = $("wa-reply-input");
+    const text = String(input.value || "").trim();
+    if (!text) return;
+
+    const sendBtn = $("wa-send-btn");
+    sendBtn.disabled = true;
+    sendBtn.textContent = "Sending…";
+    setFeedback("", "wa-reply-feedback");
+
+    try {
+      await api(
+        `/whatsapp/admin/conversations/${encodeURIComponent(state.waActiveId)}/reply`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            text,
+            customerName: state.waActiveName,
+          }),
+        },
+      );
+      input.value = "";
+      await selectWaConversation(state.waActiveId, state.waActiveName, {
+        silent: true,
+      });
+      await loadWaConversations({ silent: true });
+      input.focus();
+    } catch (error) {
+      setFeedback(error.message, "wa-reply-feedback");
+    } finally {
+      sendBtn.disabled = false;
+      sendBtn.textContent = "Send";
+    }
+  });
+
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     if (eventDateOverlay && !eventDateOverlay.classList.contains("hidden")) {
       closeAdminCalendarPicker(null);
+      return;
+    }
+    if (!$("whatsapp-inbox-modal").hidden) {
+      closeWhatsappInbox();
       return;
     }
     if (!$("offline-booking-modal").hidden) closeOfflineModal();

@@ -11,6 +11,7 @@ const authOtpRouter = require('./routes/authOtp');
 
 const whatsappWebhookRoutes = require('./routes/whatsappWebhookRoutes');
 const contactRouter = require('./routes/contactRoutes');
+const whatsappInboxRouter = require('./routes/whatsappInboxRoutes');
 
 const app = express();
 
@@ -31,6 +32,7 @@ app.use('/api/v1/auth', authOtpRouter);
 // app.use('/api/v1/galleries', galleryRouter);
 app.use('/api/v1/webhooks/whatsapp', whatsappWebhookRoutes);
 app.use('/api/v1/contact', contactRouter);
+app.use('/api/v1/whatsapp/admin', whatsappInboxRouter);
 
 // Handle unknown routes
 app.use((req, res, next) => {

@@ -13,7 +13,6 @@ const contactEnquirySchema = new mongoose.Schema(
       required: true,
       trim: true,
       lowercase: true,
-      maxlength: 254,
     },
     message: {
       type: String,

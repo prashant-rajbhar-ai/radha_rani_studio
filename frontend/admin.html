@@ -56,6 +56,14 @@
             <span class="admin-label"
               ><span class="online-dot"></span> Administrator</span
             >
+            <button
+              class="quiet-btn wa-top-btn"
+              id="whatsapp-inbox-btn"
+              type="button"
+            >
+              WhatsApp
+              <span class="wa-unread-badge" id="wa-unread-badge" hidden>0</span>
+            </button>
             <button class="quiet-btn" id="refresh-btn" type="button">
               ↻ Refresh
             </button>
@@ -567,6 +575,104 @@
       </section>
     </div>
 
+    <!-- WhatsApp Cloud API Inbox Modal -->
+    <div class="admin-modal-overlay" id="whatsapp-inbox-modal" hidden>
+      <section
+        class="admin-modal-dialog wa-modal-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="wa-modal-title"
+      >
+        <div class="admin-modal-header wa-modal-header">
+          <div>
+            <p class="eyebrow">META CLOUD API</p>
+            <h2 id="wa-modal-title">WhatsApp Inbox</h2>
+            <p class="muted">
+              View incoming WhatsApp messages and reply directly from your
+              studio number.
+            </p>
+          </div>
+          <div class="wa-header-actions">
+            <button class="quiet-btn" id="wa-refresh-btn" type="button">
+              ↻ Sync
+            </button>
+            <button
+              class="modal-close-btn"
+              id="close-wa-modal"
+              type="button"
+              aria-label="Close"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+
+        <div class="wa-inbox-layout" id="wa-inbox-layout">
+          <aside class="wa-sidebar">
+            <input
+              id="wa-search-input"
+              type="search"
+              placeholder="Search name or phone…"
+              aria-label="Search WhatsApp conversations"
+            />
+            <div class="wa-conversation-list" id="wa-conversation-list">
+              <p class="wa-empty">Loading conversations…</p>
+            </div>
+          </aside>
+
+          <div class="wa-thread-pane">
+            <div class="wa-thread-header" id="wa-thread-header">
+              <button
+                class="quiet-btn wa-back-btn"
+                id="wa-mobile-back"
+                type="button"
+                hidden
+              >
+                ← Chats
+              </button>
+              <div>
+                <strong id="wa-active-name">Select a conversation</strong>
+                <span class="wa-active-meta" id="wa-active-meta"></span>
+              </div>
+              <span class="wa-window-pill" id="wa-window-pill" hidden></span>
+            </div>
+
+            <div class="wa-messages" id="wa-messages">
+              <p class="wa-empty">
+                Choose a customer on the left to read messages and send a reply.
+              </p>
+            </div>
+
+            <p
+              class="modal-feedback wa-reply-feedback"
+              id="wa-reply-feedback"
+              role="alert"
+              aria-live="polite"
+            ></p>
+
+            <form class="wa-composer" id="wa-reply-form">
+              <textarea
+                id="wa-reply-input"
+                rows="2"
+                maxlength="4096"
+                placeholder="Type your reply to send via studio WhatsApp…"
+                disabled
+                required
+              ></textarea>
+              <button
+                class="primary-btn wa-send-btn"
+                id="wa-send-btn"
+                type="submit"
+                disabled
+              >
+                Send
+              </button>
+            </form>
+          </div>
+        </div>
+      </section>
+    </div>
+    
     <!-- Same branded multi-date ceremony calendar as index.html -->
     <div
       class="event-date-overlay hidden"

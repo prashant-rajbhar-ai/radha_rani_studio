@@ -2,26 +2,32 @@ const express = require('express');
 const axios = require('axios');
 const Booking = require('../models/bookingModel');
 const Package = require('../models/packageModel');
+const WhatsAppMessage = require('../models/whatsappMessageModel');
 const { expireTemporaryHolds } = require('../utils/bookingService');
+const {
+  logWhatsappMessage,
+} = require('../controllers/whatsappInboxController');
 
 const router = express.Router();
 
 // In-memory conversation state per WhatsApp phone number (resets if server restarts)
 const chatSessions = new Map();
+const HUMAN_HANDOFF_MS = 2 * 60 * 60 * 1000;
 
 function getWhatsAppConfig() {
   return {
     token: process.env.WHATSAPP_ACCESS_TOKEN,
     phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID,
+    apiVersion: process.env.WHATSAPP_API_VERSION || 'v21.0',
   };
 }
 
 async function postWhatsAppMessage(payload) {
-  const { token, phoneNumberId } = getWhatsAppConfig();
-  if (!token || !phoneNumberId) return;
+  const { token, phoneNumberId, apiVersion } = getWhatsAppConfig();
+  if (!token || !phoneNumberId) return '';
 
-  await axios.post(
-    `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`,
+  const response = await axios.post(
+    `https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`,
     {
       messaging_product: 'whatsapp',
       ...payload,
@@ -33,13 +39,15 @@ async function postWhatsAppMessage(payload) {
       },
     },
   );
+
+  return response.data?.messages?.[0]?.id || '';
 }
 
 // Free inside 24-hour customer service window (counts toward 1,000 free monthly Service messages)
 async function sendInteractiveButtons(to, bodyText, buttons) {
   if (!to) return;
 
-  await postWhatsAppMessage({
+  const metaMessageId = await postWhatsAppMessage({
     to,
     type: 'interactive',
     interactive: {
@@ -56,12 +64,23 @@ async function sendInteractiveButtons(to, bodyText, buttons) {
       },
     },
   });
+
+  await logWhatsappMessage({
+    waId: to,
+    direction: 'outbound',
+    senderType: 'bot',
+    type: 'interactive',
+    body: bodyText,
+    metaMessageId,
+  }).catch(err =>
+    console.error('Failed to log bot interactive reply:', err.message),
+  );
 }
 
 async function sendTextMessage(to, body) {
   if (!to || !body) return;
 
-  await postWhatsAppMessage({
+  const metaMessageId = await postWhatsAppMessage({
     to,
     type: 'text',
     text: {
@@ -69,6 +88,15 @@ async function sendTextMessage(to, body) {
       body,
     },
   });
+
+  await logWhatsappMessage({
+    waId: to,
+    direction: 'outbound',
+    senderType: 'bot',
+    type: 'text',
+    body,
+    metaMessageId,
+  }).catch(err => console.error('Failed to log bot text reply:', err.message));
 }
 
 function getIstTodayKey() {
@@ -267,6 +295,8 @@ router.post('/', async (req, res) => {
     if (!message) return;
 
     const from = message.from;
+    const contact = change?.contacts?.[0];
+    const customerName = contact?.profile?.name || '';
     const buttonId =
       message.interactive?.button_reply?.id ||
       message.interactive?.list_reply?.id ||
@@ -277,12 +307,48 @@ router.post('/', async (req, res) => {
       message.interactive?.list_reply?.title ||
       '';
     const textBody = message.text?.body || '';
+
+    // Log every inbound customer message for the Admin WhatsApp Inbox
+    const loggedBody =
+      textBody ||
+      buttonTitle ||
+      message.image?.caption ||
+      message.video?.caption ||
+      message.document?.caption ||
+      `[${message.type || 'media'} message]`;
+
+    await logWhatsappMessage({
+      waId: from,
+      customerName,
+      direction: 'inbound',
+      senderType: 'customer',
+      type: message.type || 'text',
+      body: loggedBody,
+      metaMessageId: message.id,
+      timestamp: message.timestamp
+        ? new Date(Number(message.timestamp) * 1000)
+        : new Date(),
+    }).catch(err =>
+      console.error('Failed to log inbound WA message:', err.message),
+    );
+
     const incoming = `${buttonId} ${buttonTitle} ${textBody}`
       .trim()
       .toLowerCase();
 
     const parsedDateKeys = parseUserEventDates(textBody);
     const session = chatSessions.get(from) || {};
+
+    // Explicit menu trigger always clears human handoff pause
+    if (['menu', 'hi', 'hello', 'start'].includes(incoming)) {
+      chatSessions.set(from, {
+        ...session,
+        awaitingDate: false,
+        humanHandoffUntil: 0,
+      });
+      await sendWelcomeReply(from);
+      return;
+    }
 
     // 1. Check live date availability whenever the customer sends 1 or more dates
     if (parsedDateKeys.length > 0) {
@@ -413,7 +479,11 @@ router.post('/', async (req, res) => {
       incoming.includes('price') ||
       incoming.includes('tariff')
     ) {
-      chatSessions.set(from, { ...session, awaitingDate: false });
+      chatSessions.set(from, {
+        ...session,
+        awaitingDate: false,
+        humanHandoffUntil: 0,
+      });
       await sendPackagesReply(from);
       return;
     }
@@ -424,7 +494,11 @@ router.post('/', async (req, res) => {
       incoming.includes('check availability') ||
       incoming.includes('availability')
     ) {
-      chatSessions.set(from, { ...session, awaitingDate: true });
+      chatSessions.set(from, {
+        ...session,
+        awaitingDate: true,
+        humanHandoffUntil: 0,
+      });
       await sendTextMessage(
         from,
         '📅 Please reply with your *event date(s)* in *DD-MM-YYYY* format (for example: *12-01-2027* or *10-01-2027, 11-01-2027, 12-01-2027*) so I can check live availability in our calendar.',
@@ -464,14 +538,18 @@ router.post('/', async (req, res) => {
       return;
     }
 
-    // 5. Talk to Our Team button or keyword
+    // 5. Talk to Our Team button or keyword (pauses auto-welcome so admin can chat freely)
     if (
       buttonId === 'BTN_TEAM' ||
       incoming.includes('talk to our team') ||
       incoming.includes('team') ||
       incoming.includes('call')
     ) {
-      chatSessions.set(from, { ...session, awaitingDate: false });
+      chatSessions.set(from, {
+        ...session,
+        awaitingDate: false,
+        humanHandoffUntil: Date.now() + HUMAN_HANDOFF_MS,
+      });
       await sendTextMessage(
         from,
         '🙋‍♂️ Our team at *Radha Rani Studio* is happy to assist you! Share your event dates, venue/district, and requirements right here, or visit https://radharanistudio.in',
@@ -485,6 +563,21 @@ router.post('/', async (req, res) => {
         from,
         '⚠️ Please enter valid date(s) in *DD-MM-YYYY* format (for example: *12-01-2027* or *10-01-2027, 11-01-2027*), or type *Hi* to return to the main menu.',
       );
+      return;
+    }
+
+    // Pause auto-welcome if customer asked for the team OR admin replied within the last 2 hours
+    const cleanWaId = String(from || '').replace(/\D/g, '');
+    const recentAdminReply = await WhatsAppMessage.exists({
+      waId: cleanWaId,
+      direction: 'outbound',
+      senderType: 'admin',
+      timestamp: { $gte: new Date(Date.now() - HUMAN_HANDOFF_MS) },
+    });
+    if (
+      (session.humanHandoffUntil && session.humanHandoffUntil > Date.now()) ||
+      recentAdminReply
+    ) {
       return;
     }
 
