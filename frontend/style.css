@@ -2486,8 +2486,8 @@ p {
 }
 
 .event-date-day.is-booked {
-  background: #fdecec;
-  color: #9b3029;
+  background: #FBEBDA;
+  color: #312418;
   text-decoration: line-through;
   cursor: not-allowed;
 }
