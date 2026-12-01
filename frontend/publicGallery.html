@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Explore wedding photography, candid portraits, pre-wedding shoots, and event highlights by Radha Rani Studio in Ratanpura & Mau."
+    />
+    <title>Photo Gallery | Radha Rani Studio</title>
+    <link
+      rel="canonical"
+      href="https://radharanistudio.in/publicGallery.html"
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="192x192"
+      href="https://media.radharanistudio.in/images/favicon-transparent.png"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&family=Roboto+Slab:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="publicGallery.css" />
+  </head>
+  <body data-gallery-type="photos">
+    <header class="pg-topbar">
+      <div class="pg-topbar-inner">
+        <a href="index.html" class="pg-brand">Radha Rani Studio</a>
+        <nav class="pg-nav" aria-label="Gallery navigation">
+          <a href="index.html" class="pg-nav-link">Home</a>
+          <a href="publicGallery.html" class="pg-nav-link is-active">Photos</a>
+          <a href="videoGallery.html" class="pg-nav-link">Videos</a>
+          <a href="index.html#tariffs" class="brown-button pg-book-btn"
+            >Book Now</a
+          >
+        </nav>
+      </div>
+    </header>
+
+    <main class="pg-container">
+      <section class="pg-hero">
+        <p class="pg-eyebrow">RADHA RANI STUDIO PORTFOLIO</p>
+        <h1>Photo Gallery</h1>
+        <p class="pg-subtitle">
+          Candid emotions, timeless rituals, and romantic couple portraits from
+          weddings and celebrations across Mau &amp; Uttar Pradesh.
+        </p>
+      </section>
+
+      <section class="pg-toolbar" aria-label="Filter photos by category">
+        <div id="pg-filter-tabs" class="pg-filter-tabs" role="tablist">
+          <button
+            type="button"
+            class="pg-filter-tab is-active"
+            data-category="all"
+          >
+            All Photos
+          </button>
+        </div>
+        <span id="pg-count" class="pg-count">Loading…</span>
+      </section>
+
+      <div
+        id="pg-status-banner"
+        class="booking-feedback"
+        role="status"
+        aria-live="polite"
+      ></div>
+
+      <section id="pg-grid" class="pg-photo-grid" aria-live="polite"></section>
+
+      <div id="pg-load-more-wrap" class="pg-load-more-wrap hidden">
+        <button
+          type="button"
+          id="pg-load-more"
+          class="brown-button pg-load-more-btn"
+        >
+          Load More Photos
+        </button>
+      </div>
+
+      <section class="pg-cta-banner">
+        <h2>Planning Your Wedding or Celebration?</h2>
+        <p>
+          Check live date availability and reserve your photography &amp;
+          cinematography dates directly online.
+        </p>
+        <div class="pg-cta-actions">
+          <a href="index.html#tariffs" class="pg-cta-gold"
+            >View Packages &amp; Book</a
+          >
+          <a href="videoGallery.html" class="pg-cta-outline">
+            <i class="fa-solid fa-film"></i> Watch Wedding Films
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <!-- Fullscreen Photo Lightbox -->
+    <div
+      id="pg-lightbox"
+      class="pg-lightbox hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Photo preview"
+    >
+      <button
+        type="button"
+        id="pg-lightbox-close"
+        class="pg-lightbox-close"
+        aria-label="Close preview"
+      >
+        &times;
+      </button>
+      <button
+        type="button"
+        id="pg-lightbox-prev"
+        class="pg-lightbox-nav prev"
+        aria-label="Previous photo"
+      >
+        <i class="fa-solid fa-chevron-left"></i>
+      </button>
+      <div class="pg-lightbox-stage">
+        <div id="pg-lightbox-media" class="pg-lightbox-media"></div>
+        <div class="pg-lightbox-caption">
+          <span id="pg-lightbox-title"></span>
+          <span id="pg-lightbox-counter"></span>
+        </div>
+      </div>
+      <button
+        type="button"
+        id="pg-lightbox-next"
+        class="pg-lightbox-nav next"
+        aria-label="Next photo"
+      >
+        <i class="fa-solid fa-chevron-right"></i>
+      </button>
+    </div>
+
+    <footer class="footer">
+      <p>&copy; 2026 Radha Rani Studio. All Rights Reserved.</p>
+    </footer>
+
+    <script src="publicGallery.js"></script>
+  </body>
+</html>
