@@ -541,12 +541,17 @@ tariffCols.forEach((col) => {
 });
 
 ////////////////////////////////////////////
-// Contact form submission (Netlify) with inline feedback
-const contactForm = document.querySelector(".contact-form form");
+// Contact form submission
+
+const contactForm = document.getElementById("contact-form");
 const contactFormFeedback = document.getElementById("contact-form-feedback");
+
+const CONTACT_API_ENDPOINT =
+  "https://radha-rani-studio.onrender.com/api/v1/contact";
 
 function setContactFormFeedback(message, type = "") {
   if (!contactFormFeedback) return;
+
   contactFormFeedback.textContent = message;
   contactFormFeedback.classList.toggle("is-visible", Boolean(message));
   contactFormFeedback.classList.toggle("is-success", type === "success");
@@ -556,13 +561,30 @@ function setContactFormFeedback(message, type = "") {
 if (contactForm) {
   contactForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+
     setContactFormFeedback("");
 
     const submitButton = contactForm.querySelector('button[type="submit"]');
+
     const originalButtonText = submitButton
       ? submitButton.textContent
       : "Submit";
+
     const formData = new FormData(contactForm);
+
+    const payload = {
+      name: String(formData.get("name") || "").trim(),
+      email: String(formData.get("email") || "").trim(),
+      message: String(formData.get("message") || "").trim(),
+    };
+
+    if (!payload.name || !payload.email || !payload.message) {
+      setContactFormFeedback(
+        "Please enter your name, email address, and message.",
+        "error",
+      );
+      return;
+    }
 
     if (submitButton) {
       submitButton.disabled = true;
@@ -571,27 +593,34 @@ if (contactForm) {
     }
 
     try {
-      const response = await fetch("/", {
+      const response = await fetch(CONTACT_API_ENDPOINT, {
         method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        // Netlify requires the form-name value to be included in the body.
-        body: new URLSearchParams(formData).toString(),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
       });
 
-      if (!response.ok) {
-        console.error("Contact form response status:", response.status);
-        throw new Error("Contact form submission failed");
+      const result = await response.json().catch(() => ({}));
+
+      if (!response.ok || result.status !== "success") {
+        throw new Error(
+          result.message || "We couldn't send your enquiry. Please try again.",
+        );
       }
 
       contactForm.reset();
+
       setContactFormFeedback(
-        "Thank you for contacting us! Your message has been sent successfully.",
+        result.message || "Thank you! Your enquiry has been received.",
         "success",
       );
     } catch (error) {
       console.error("Contact form submission error:", error);
+
       setContactFormFeedback(
-        "We couldn't send your message right now. Please check your connection and try again.",
+        error.message ||
+          "We couldn't send your message right now. Please try again.",
         "error",
       );
     } finally {
@@ -3091,7 +3120,7 @@ bookingBtns.forEach((btn) => {
       const paymentChoiceLabel =
         paymentChoice === "full"
           ? "Full booking payment"
-          : "20% booking advance";
+          : "10% booking advance";
       setBookingFeedback(
         `${paymentChoiceLabel}: ${formatInr(amountDueNow)}${travelSummary}. Complete payment within ${orderData.payment?.holdMinutes || 30} minutes to reserve this date.`,
         "info",
@@ -3102,7 +3131,7 @@ bookingBtns.forEach((btn) => {
         amount: orderData.order.amount,
         currency: orderData.order.currency,
         name: "Radha Rani Studio",
-        description: `${paymentChoice === "full" ? "Full booking payment" : "20% booking advance"} for ${selectedPackage.name}`,
+        description: `${paymentChoice === "full" ? "Full booking payment" : "10% booking advance"} for ${selectedPackage.name}`,
         image: "images/favicon-transparent.png",
         order_id: orderData.order.id,
         handler: async function (response) {
@@ -3131,7 +3160,7 @@ bookingBtns.forEach((btn) => {
               setBookingFeedback(
                 verifiedBooking?.balanceDue <= 0
                   ? "Full payment verified successfully. Your receipt is ready to view, print, or share."
-                  : "20% booking advance verified successfully. Your receipt is ready to view, print, or share.",
+                  : "10% booking advance verified successfully. Your receipt is ready to view, print, or share.",
                 "success",
               );
               showBookingReceipt({

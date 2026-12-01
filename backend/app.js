@@ -10,6 +10,7 @@ const authOtpRouter = require('./routes/authOtp');
 // const galleryRouter = require('./routes/galleryRoutes');
 
 const whatsappWebhookRoutes = require('./routes/whatsappWebhookRoutes');
+const contactRouter = require('./routes/contactRoutes');
 
 const app = express();
 
@@ -29,6 +30,7 @@ app.use('/api/v1/bookings', bookingRouter);
 app.use('/api/v1/auth', authOtpRouter);
 // app.use('/api/v1/galleries', galleryRouter);
 app.use('/api/v1/webhooks/whatsapp', whatsappWebhookRoutes);
+app.use('/api/v1/contact', contactRouter);
 
 // Handle unknown routes
 app.use((req, res, next) => {
