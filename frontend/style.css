@@ -1703,7 +1703,7 @@ p {
 
   .tariff {
     width: 94%;
-    margin: 100px auto;
+    margin: 50px auto;
     padding: 0 10px;
     position: relative;
   }
@@ -1716,7 +1716,7 @@ p {
     position: relative;
     overflow: hidden;
     width: 100%;
-    min-height: 500px;
+    min-height: 520px;
     padding: 15px 0;
   }
 
@@ -1911,7 +1911,7 @@ p {
   }
 
   .feedbacks {
-    margin-top: 200px;
+    margin-top: 130px;
     height: auto;
     margin-bottom: var(--section-space);
     box-shadow:
@@ -3701,7 +3701,7 @@ p {
 
 @media only screen and (max-width: 840px) {
   .feedback-submit-box {
-    margin: 150px auto 90px;
+    margin: 100px auto 50px;
     padding: 20px 16px;
   }
 
