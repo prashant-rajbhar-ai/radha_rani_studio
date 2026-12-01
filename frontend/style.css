@@ -1697,6 +1697,10 @@ p {
 }
 
 @media only screen and (max-width: 768px) {
+  .about-text-2 {
+    margin-top: 0px;
+  }
+
   .tariff {
     width: 94%;
     margin: 100px auto;
@@ -1712,7 +1716,7 @@ p {
     position: relative;
     overflow: hidden;
     width: 100%;
-    min-height: 600px;
+    min-height: 500px;
     padding: 15px 0;
   }
 
@@ -1768,9 +1772,13 @@ p {
   .tariff_wrapper li {
     margin-bottom: 5px;
   }
+   
 }
 
 @media only screen and (max-width: 725px) {
+  .tariff h2 {
+    margin: 0;
+  }
   .open-launch-modal {
     width: 70%;
   }
@@ -2486,7 +2494,7 @@ p {
 }
 
 .event-date-day.is-booked {
-  background: #FBEBDA;
+  background: #fbebda;
   color: #312418;
   text-decoration: line-through;
   cursor: not-allowed;
@@ -3693,7 +3701,7 @@ p {
 
 @media only screen and (max-width: 840px) {
   .feedback-submit-box {
-    margin: 80px auto 90px;
+    margin: 150px auto 90px;
     padding: 20px 16px;
   }
 
@@ -3701,3 +3709,6 @@ p {
     grid-template-columns: 1fr;
   }
 }
+
+
+
