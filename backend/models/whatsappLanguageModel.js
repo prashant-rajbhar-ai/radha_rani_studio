@@ -17,4 +17,6 @@ const whatsappLanguageSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-module.exports = mongoose.model('WhatsAppLanguage', whatsappLanguageSchema);
+module.exports =
+  mongoose.models.WhatsAppLanguage ||
+  mongoose.model('WhatsAppLanguage', whatsappLanguageSchema);
