@@ -2,9 +2,6 @@ const axios = require('axios');
 const Booking = require('../models/bookingModel');
 const User = require('../models/userModel');
 
-const WHATSAPP_TOKEN = process.env.WHATSAPP_ACCESS_TOKEN;
-const PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;
-
 const REMINDER_WINDOWS = [
   { daysAhead: 7, flagKey: 'sevenDaysBefore' },
   { daysAhead: 2, flagKey: 'twoDaysBefore' },
@@ -31,7 +28,8 @@ function getIstDayStart(dateInput = new Date()) {
 }
 
 function normalizePhone(rawPhone) {
-  const digits = String(rawPhone || '').replace(/\D/g, '');
+  let digits = String(rawPhone || '').replace(/\D/g, '');
+  if (digits.startsWith('0')) digits = digits.slice(1);
   if (digits.length === 10) return `91${digits}`;
   return digits;
 }
@@ -39,11 +37,12 @@ function normalizePhone(rawPhone) {
 async function sendWhatsAppTemplate({ to, templateName, bodyParams }) {
   const whatsappToken = process.env.WHATSAPP_ACCESS_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const apiVersion = process.env.WHATSAPP_API_VERSION || 'v21.0';
   const recipient = normalizePhone(to);
   if (!recipient || !whatsappToken || !phoneNumberId) return;
 
   await axios.post(
-    `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`,
+    `https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`,
     {
       messaging_product: 'whatsapp',
       to: recipient,
@@ -86,12 +85,36 @@ async function sendRemindersForWindow(windowConfig) {
 
   if (bookings.length === 0) return;
 
-  // Pull team members marked with role: "team" in MongoDB users collection
-  const teamMembers = await User.find({
-    role: 'team',
+  // Include both team members and admins with active accounts and phone numbers
+  const staffRecipients = await User.find({
+    role: { $in: ['team', 'admin'] },
     active: { $ne: false },
     phoneNumber: { $exists: true, $ne: '' },
-  }).select('name phoneNumber');
+  }).select('name phoneNumber role');
+
+  const envAdminPhone = normalizePhone(process.env.ADMIN_WHATSAPP_PHONE);
+  const recipientMap = new Map();
+
+  for (const staff of staffRecipients) {
+    const normalized = normalizePhone(staff.phoneNumber);
+    if (normalized && !recipientMap.has(normalized)) {
+      recipientMap.set(normalized, {
+        name:
+          staff.name ||
+          (staff.role === 'admin' ? 'Studio Admin' : 'Team Member'),
+        phoneNumber: normalized,
+      });
+    }
+  }
+
+  if (envAdminPhone && !recipientMap.has(envAdminPhone)) {
+    recipientMap.set(envAdminPhone, {
+      name: 'Studio Admin',
+      phoneNumber: envAdminPhone,
+    });
+  }
+
+  const staffAndAdminList = Array.from(recipientMap.values());
 
   for (const booking of bookings) {
     const formattedDate = formatDateInIst(booking.eventDate);
@@ -116,13 +139,13 @@ async function sendRemindersForWindow(windowConfig) {
       });
     }
 
-    // 2. Team reminders (7d, 2d, or 1d before event)
-    for (const member of teamMembers) {
+    // 2. Team & Admin reminders (7d, 2d, or 1d before event)
+    for (const recipient of staffAndAdminList) {
       await sendWhatsAppTemplate({
-        to: member.phoneNumber,
+        to: recipient.phoneNumber,
         templateName: 'team_event_notification',
         bodyParams: [
-          member.name || 'Team Member',
+          recipient.name,
           clientName,
           formattedDate,
           'As scheduled',
@@ -165,3 +188,24 @@ module.exports = {
   runScheduledEventReminders,
   startEventReminderScheduler,
 };
+
+const mongoose = require('mongoose');
+
+const whatsappLanguageSchema = new mongoose.Schema(
+  {
+    waId: {
+      type: String,
+      required: true,
+      unique: true,
+      index: true,
+    },
+    lang: {
+      type: String,
+      enum: ['en', 'hi'],
+      default: 'en',
+    },
+  },
+  { timestamps: true },
+);
+
+module.exports = mongoose.model('WhatsAppLanguage', whatsappLanguageSchema);

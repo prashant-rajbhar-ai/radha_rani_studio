@@ -3,6 +3,7 @@ const axios = require('axios');
 const Booking = require('../models/bookingModel');
 const Package = require('../models/packageModel');
 const WhatsAppMessage = require('../models/whatsappMessageModel');
+const WhatsAppLanguage = require('../models/whatsappLanguageModel');
 const { expireTemporaryHolds } = require('../utils/bookingService');
 const {
   logWhatsappMessage,
@@ -14,12 +15,181 @@ const router = express.Router();
 const chatSessions = new Map();
 const HUMAN_HANDOFF_MS = 2 * 60 * 60 * 1000;
 
+const COPY = {
+  en: {
+    welcomeBody: [
+      '🌸 *Welcome to Radha Rani Studio!* ❤️',
+      '',
+      'We specialize in wedding photography, cinematography, and capturing your special celebrations.',
+      '',
+      '🌐 Language: *English* (Type *Hindi* or *हिन्दी* anytime to switch)',
+      'Please tap on one of the options below to continue:',
+    ].join('\n'),
+    btnPackages: 'Explore Packages',
+    btnAvailability: 'Check Availability',
+    btnBookNow: 'Book a Date',
+    btnTeam: 'Talk to Our Team',
+    packagesHeader: '📸 *Radha Rani Studio Packages*',
+    packagesFooter:
+      'Multi-day wedding functions (Haldi, Mehndi, Tilak & Wedding) can be reserved together online: https://radharanistudio.in',
+    defaultPackages: [
+      '🎉 *Small Events* — Starting at ₹2,000 (1 Day)',
+      '📸 *Basic Package* — Starting at ₹10,000 (1 Day)',
+      '🌸 *Standard Package* — Starting at ₹25,000 (Up to 3 Days)',
+      '👑 *Premium Package* — Starting at ₹30,000 (Up to 4 Days)',
+    ],
+    askDates:
+      '📅 Please reply with your *event date(s)* in *DD-MM-YYYY* format (for example: *12-01-2027* or *10-01-2027, 11-01-2027, 12-01-2027*) so I can check live availability in our calendar.',
+    pastDate: dateLabel =>
+      `⚠️ *${dateLabel}* is in the past. Please send upcoming event date(s) in *DD-MM-YYYY* format (for example: *12-01-2027*).`,
+    singleAvailable: (dateLabel, url) =>
+      [
+        `✅ *Good news! ${dateLabel}* is *available* at *Radha Rani Studio*.`,
+        '',
+        `Reserve this date directly here:\n${url}`,
+      ].join('\n'),
+    singleBooked: dateLabel =>
+      [
+        `⚠️ *${dateLabel}* is already *booked or reserved*.`,
+        '',
+        'Reply with another date in *DD-MM-YYYY* format to check availability, or tap below:',
+      ].join('\n'),
+    multiHeader: '📅 *Wedding Date Availability Check*',
+    multiAvailableLine: dateLabel => `✅ *${dateLabel}* — Available`,
+    multiBookedLine: dateLabel => `⚠️ *${dateLabel}* — Already Booked`,
+    multiReserveSuffix: (plural, url) =>
+      `Reserve your available date${plural ? 's' : ''} online here:\n${url}`,
+    multiNoneAvailableSuffix:
+      'Reply with alternative dates in *DD-MM-YYYY* format to check again.',
+    bookNowBody: (dateNote, url) =>
+      [
+        `✨ Ready to lock in your event${dateNote}?`,
+        '',
+        'Complete your package & venue details on *Radha Rani Studio* to confirm your dates with an instant WhatsApp receipt:',
+        url,
+      ].join('\n'),
+    teamReply:
+      '🙋‍♂️ Our team at *Radha Rani Studio* is happy to assist you! Share your event dates, venue/district, and requirements right here, or visit https://radharanistudio.in',
+    invalidDate:
+      '⚠️ Please enter valid date(s) in *DD-MM-YYYY* format (for example: *12-01-2027* or *10-01-2027, 11-01-2027*), or type *Hi* to return to the main menu.',
+  },
+  hi: {
+    welcomeBody: [
+      '🌸 *राधा रानी स्टूडियो में आपका स्वागत है!* ❤️',
+      '',
+      'हम वेडिंग फोटोग्राफी, सिनेमैटोग्राफी और आपके खास समारोहों को यादगार बनाने में विशेषज्ञ हैं।',
+      '',
+      '🌐 भाषा: *हिन्दी* (अंग्रेज़ी के लिए *English* लिखें)',
+      'आगे बढ़ने के लिए नीचे दिए गए विकल्पों में से चुनें:',
+    ].join('\n'),
+    btnPackages: 'पैकेज देखें',
+    btnAvailability: 'तारीख जांचें',
+    btnBookNow: 'तारीख बुक करें',
+    btnTeam: 'टीम से बात करें',
+    packagesHeader: '📸 *राधा रानी स्टूडियो पैकेज*',
+    packagesFooter:
+      'कई दिनों के शादी समारोह (हल्दी, मेहंदी, तिलक और शादी) एक साथ ऑनलाइन बुक किए जा सकते हैं: https://radharanistudio.in',
+    defaultPackages: [
+      '🎉 *छोटे कार्यक्रम (Small Events)* — ₹2,000 से शुरू (1 दिन)',
+      '📸 *बेसिक पैकेज (Basic)* — ₹10,000 से शुरू (1 दिन)',
+      '🌸 *स्टैंडर्ड पैकेज (Standard)* — ₹25,000 से शुरू (3 दिन तक)',
+      '👑 *प्रीमियम पैकेज (Premium)* — ₹30,000 से शुरू (4 दिन तक)',
+    ],
+    askDates:
+      '📅 कृपया अपनी *कार्यक्रम की तारीख (DD-MM-YYYY)* लिखकर भेजें (उदाहरण: *12-01-2027* या *10-01-2027, 11-01-2027*), ताकि हम कैलेंडर में उपलब्धता जांच सकें।',
+    pastDate: dateLabel =>
+      `⚠️ *${dateLabel}* बीती हुई तारीख है। कृपया आने वाली तारीख *DD-MM-YYYY* फ़ॉर्मेट में भेजें (उदाहरण: *12-01-2027*)।`,
+    singleAvailable: (dateLabel, url) =>
+      [
+        `✅ *खुशखबरी! ${dateLabel}* को *राधा रानी स्टूडियो* की बुकिंग के लिए तारीख *उपलब्ध* है।`,
+        '',
+        `यहाँ से सीधे तारीख बुक करें:\n${url}`,
+      ].join('\n'),
+    singleBooked: dateLabel =>
+      [
+        `⚠️ *${dateLabel}* पहले से *बुक या आरक्षित* है।`,
+        '',
+        'उपलब्धता जांचने के लिए दूसरी तारीख *DD-MM-YYYY* फ़ॉर्मेट में भेजें या नीचे दिए विकल्प चुनें:',
+      ].join('\n'),
+    multiHeader: '📅 *शादी की तारीखों की उपलब्धता*',
+    multiAvailableLine: dateLabel => `✅ *${dateLabel}* — उपलब्ध`,
+    multiBookedLine: dateLabel => `⚠️ *${dateLabel}* — पहले से बुक`,
+    multiReserveSuffix: (_plural, url) =>
+      `उपलब्ध तारीखें यहाँ ऑनलाइन बुक करें:\n${url}`,
+    multiNoneAvailableSuffix:
+      'दोबारा जांचने के लिए *DD-MM-YYYY* फ़ॉर्मेट में अन्य तारीखें भेजें।',
+    bookNowBody: (dateNote, url) =>
+      [
+        `✨ क्या आप अपना कार्यक्रम${dateNote} पक्का करना चाहते हैं?`,
+        '',
+        'तुरंत WhatsApp रसीद के साथ बुकिंग पक्की करने के लिए *Radha Rani Studio* पर पैकेज और वेन्यू की जानकारी भरें:',
+        url,
+      ].join('\n'),
+    teamReply:
+      '🙋‍♂️ *राधा रानी स्टूडियो* की टीम आपकी सहायता के लिए तैयार है! कृपया अपनी तारीख, वेन्यू/ज़िला और ज़रूरत यहाँ लिखकर भेजें, या वेबसाइट देखें: https://radharanistudio.in',
+    invalidDate:
+      '⚠️ कृपया सही तारीख *DD-MM-YYYY* फ़ॉर्मेट में लिखें (उदाहरण: *12-01-2027* या *10-01-2027, 11-01-2027*), या मुख्य मेनू के लिए *Hi* लिखें।',
+  },
+};
+
 function getWhatsAppConfig() {
   return {
     token: process.env.WHATSAPP_ACCESS_TOKEN,
     phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID,
     apiVersion: process.env.WHATSAPP_API_VERSION || 'v21.0',
   };
+}
+
+function detectRequestedLanguage(incomingText) {
+  const clean = String(incomingText || '')
+    .trim()
+    .toLowerCase();
+  if (
+    clean === 'hi' ||
+    clean === 'hindi' ||
+    clean.includes('hindi') ||
+    clean.includes('हिन्दी') ||
+    clean.includes('हिंदी') ||
+    clean.includes('अंग्रेजी नहीं')
+  ) {
+    return 'hi';
+  }
+  if (
+    clean === 'en' ||
+    clean === 'english' ||
+    clean.includes('english') ||
+    clean.includes('अंग्रेजी') ||
+    clean.includes('अंग्रेज़ी')
+  ) {
+    return 'en';
+  }
+  return null;
+}
+
+async function getUserLanguage(waId, session) {
+  if (session?.lang === 'hi' || session?.lang === 'en') {
+    return session.lang;
+  }
+  try {
+    const doc = await WhatsAppLanguage.findOne({ waId }).select('lang').lean();
+    if (doc?.lang === 'hi' || doc?.lang === 'en') {
+      return doc.lang;
+    }
+  } catch (_) {
+    // Fallback to English if DB lookup fails
+  }
+  return 'en';
+}
+
+async function setUserLanguage(waId, session, lang) {
+  const normalized = lang === 'hi' ? 'hi' : 'en';
+  chatSessions.set(waId, { ...session, lang: normalized });
+  await WhatsAppLanguage.findOneAndUpdate(
+    { waId },
+    { waId, lang: normalized },
+    { upsert: true, new: true },
+  ).catch(err => console.error('Failed to persist WA language:', err.message));
+  return normalized;
 }
 
 async function postWhatsAppMessage(payload) {
@@ -143,10 +313,10 @@ function parseUserEventDates(text) {
   return Array.from(found).sort().slice(0, 7);
 }
 
-function formatDisplayDate(dateKey) {
+function formatDisplayDate(dateKey, lang = 'en') {
   const [yyyy, mm, dd] = dateKey.split('-');
   const dateObj = new Date(`${yyyy}-${mm}-${dd}T00:00:00+05:30`);
-  return new Intl.DateTimeFormat('en-GB', {
+  return new Intl.DateTimeFormat(lang === 'hi' ? 'hi-IN' : 'en-GB', {
     timeZone: 'Asia/Kolkata',
     day: '2-digit',
     month: 'short',
@@ -213,13 +383,9 @@ async function isDateAvailable(dateKey) {
   return !existingBooking;
 }
 
-async function sendPackagesReply(from) {
-  let packageLines = [
-    '🎉 *Small Events* — Starting at ₹2,000 (1 Day)',
-    '📸 *Basic Package* — Starting at ₹10,000 (1 Day)',
-    '🌸 *Standard Package* — Starting at ₹25,000 (Up to 3 Days)',
-    '👑 *Premium Package* — Starting at ₹30,000 (Up to 4 Days)',
-  ];
+async function sendPackagesReply(from, lang = 'en') {
+  const t = COPY[lang] || COPY.en;
+  let packageLines = t.defaultPackages;
 
   try {
     const dbPackages = await Package.find({ active: { $ne: false } })
@@ -239,37 +405,22 @@ async function sendPackagesReply(from) {
 
   await sendInteractiveButtons(
     from,
+    [t.packagesHeader, '', ...packageLines, '', t.packagesFooter].join('\n'),
     [
-      '📸 *Radha Rani Studio Packages*',
-      '',
-      ...packageLines,
-      '',
-      'Multi-day wedding functions (Haldi, Mehndi, Tilak & Wedding) can be reserved together online: https://radharanistudio.in',
-    ].join('\n'),
-    [
-      { id: 'BTN_AVAILABILITY', title: 'Check Availability' },
-      { id: 'BTN_BOOK_NOW', title: 'Book a Date' },
-      { id: 'BTN_TEAM', title: 'Talk to Our Team' },
+      { id: 'BTN_AVAILABILITY', title: t.btnAvailability },
+      { id: 'BTN_BOOK_NOW', title: t.btnBookNow },
+      { id: 'BTN_TEAM', title: t.btnTeam },
     ],
   );
 }
 
-async function sendWelcomeReply(from) {
-  await sendInteractiveButtons(
-    from,
-    [
-      '🌸 *Welcome to Radha Rani Studio!* ❤️',
-      '',
-      'We specialize in wedding photography, cinematography, and capturing your special celebrations.',
-      '',
-      'Please tap on one of the options below to continue:',
-    ].join('\n'),
-    [
-      { id: 'BTN_PACKAGES', title: 'Explore Packages' },
-      { id: 'BTN_AVAILABILITY', title: 'Check Availability' },
-      { id: 'BTN_TEAM', title: 'Talk to Our Team' },
-    ],
-  );
+async function sendWelcomeReply(from, lang = 'en') {
+  const t = COPY[lang] || COPY.en;
+  await sendInteractiveButtons(from, t.welcomeBody, [
+    { id: 'BTN_PACKAGES', title: t.btnPackages },
+    { id: 'BTN_AVAILABILITY', title: t.btnAvailability },
+    { id: 'BTN_TEAM', title: t.btnTeam },
+  ]);
 }
 
 // Meta Webhook Verification
@@ -337,16 +488,36 @@ router.post('/', async (req, res) => {
       .toLowerCase();
 
     const parsedDateKeys = parseUserEventDates(textBody);
-    const session = chatSessions.get(from) || {};
+    const prevSession = chatSessions.get(from) || {};
+    let lang = await getUserLanguage(from, prevSession);
+    let session = { ...prevSession, lang };
+
+    // Handle explicit language switch ("hindi" / "हिन्दी" / "english" / "अंग्रेजी")
+    const requestedLang =
+      detectRequestedLanguage(textBody) || detectRequestedLanguage(incoming);
+    if (requestedLang && parsedDateKeys.length === 0) {
+      lang = await setUserLanguage(from, session, requestedLang);
+      session = {
+        ...session,
+        lang,
+        awaitingDate: false,
+        humanHandoffUntil: 0,
+      };
+      chatSessions.set(from, session);
+      await sendWelcomeReply(from, lang);
+      return;
+    }
+
+    const t = COPY[lang] || COPY.en;
 
     // Explicit menu trigger always clears human handoff pause
-    if (['menu', 'hi', 'hello', 'start'].includes(incoming)) {
+    if (['menu', 'hi', 'hello', 'start', 'नमस्ते', 'मेनू'].includes(incoming)) {
       chatSessions.set(from, {
         ...session,
         awaitingDate: false,
         humanHandoffUntil: 0,
       });
-      await sendWelcomeReply(from);
+      await sendWelcomeReply(from, lang);
       return;
     }
 
@@ -359,10 +530,10 @@ router.post('/', async (req, res) => {
       if (upcomingDates.length === 0) {
         await sendInteractiveButtons(
           from,
-          `⚠️ *${formatDisplayDate(pastDates[0])}* is in the past. Please send upcoming event date(s) in *DD-MM-YYYY* format (for example: *12-01-2027*).`,
+          t.pastDate(formatDisplayDate(pastDates[0], lang)),
           [
-            { id: 'BTN_PACKAGES', title: 'Explore Packages' },
-            { id: 'BTN_TEAM', title: 'Talk to Our Team' },
+            { id: 'BTN_PACKAGES', title: t.btnPackages },
+            { id: 'BTN_TEAM', title: t.btnTeam },
           ],
         );
         return;
@@ -371,7 +542,7 @@ router.post('/', async (req, res) => {
       const checks = await Promise.all(
         upcomingDates.map(async key => ({
           key,
-          display: formatDisplayDate(key),
+          display: formatDisplayDate(key, lang),
           available: await isDateAvailable(key),
         })),
       );
@@ -389,33 +560,21 @@ router.post('/', async (req, res) => {
 
           await sendInteractiveButtons(
             from,
+            t.singleAvailable(only.display, buildBookingUrl([only.key])),
             [
-              `✅ *Good news! ${only.display}* is *available* at *Radha Rani Studio*.`,
-              '',
-              `Reserve this date directly here:\n${buildBookingUrl([only.key])}`,
-            ].join('\n'),
-            [
-              { id: 'BTN_BOOK_NOW', title: 'Book a Date' },
-              { id: 'BTN_PACKAGES', title: 'Explore Packages' },
-              { id: 'BTN_TEAM', title: 'Talk to Our Team' },
+              { id: 'BTN_BOOK_NOW', title: t.btnBookNow },
+              { id: 'BTN_PACKAGES', title: t.btnPackages },
+              { id: 'BTN_TEAM', title: t.btnTeam },
             ],
           );
         } else {
           chatSessions.set(from, { ...session, awaitingDate: true });
 
-          await sendInteractiveButtons(
-            from,
-            [
-              `⚠️ *${only.display}* is already *booked or reserved*.`,
-              '',
-              'Reply with another date in *DD-MM-YYYY* format to check availability, or tap below:',
-            ].join('\n'),
-            [
-              { id: 'BTN_AVAILABILITY', title: 'Check Availability' },
-              { id: 'BTN_PACKAGES', title: 'Explore Packages' },
-              { id: 'BTN_TEAM', title: 'Talk to Our Team' },
-            ],
-          );
+          await sendInteractiveButtons(from, t.singleBooked(only.display), [
+            { id: 'BTN_AVAILABILITY', title: t.btnAvailability },
+            { id: 'BTN_PACKAGES', title: t.btnPackages },
+            { id: 'BTN_TEAM', title: t.btnTeam },
+          ]);
         }
         return;
       }
@@ -423,8 +582,8 @@ router.post('/', async (req, res) => {
       // Multi-date availability summary
       const statusLines = checks.map(c =>
         c.available
-          ? `✅ *${c.display}* — Available`
-          : `⚠️ *${c.display}* — Already Booked`,
+          ? t.multiAvailableLine(c.display)
+          : t.multiBookedLine(c.display),
       );
 
       if (availableKeys.length > 0) {
@@ -437,16 +596,19 @@ router.post('/', async (req, res) => {
         await sendInteractiveButtons(
           from,
           [
-            '📅 *Wedding Date Availability Check*',
+            t.multiHeader,
             '',
             ...statusLines,
             '',
-            `Reserve your available date${availableKeys.length > 1 ? 's' : ''} online here:\n${buildBookingUrl(availableKeys)}`,
+            t.multiReserveSuffix(
+              availableKeys.length > 1,
+              buildBookingUrl(availableKeys),
+            ),
           ].join('\n'),
           [
-            { id: 'BTN_BOOK_NOW', title: 'Book a Date' },
-            { id: 'BTN_PACKAGES', title: 'Explore Packages' },
-            { id: 'BTN_TEAM', title: 'Talk to Our Team' },
+            { id: 'BTN_BOOK_NOW', title: t.btnBookNow },
+            { id: 'BTN_PACKAGES', title: t.btnPackages },
+            { id: 'BTN_TEAM', title: t.btnTeam },
           ],
         );
       } else {
@@ -454,16 +616,16 @@ router.post('/', async (req, res) => {
         await sendInteractiveButtons(
           from,
           [
-            '📅 *Wedding Date Availability Check*',
+            t.multiHeader,
             '',
             ...statusLines,
             '',
-            'Reply with alternative dates in *DD-MM-YYYY* format to check again.',
+            t.multiNoneAvailableSuffix,
           ].join('\n'),
           [
-            { id: 'BTN_AVAILABILITY', title: 'Check Availability' },
-            { id: 'BTN_PACKAGES', title: 'Explore Packages' },
-            { id: 'BTN_TEAM', title: 'Talk to Our Team' },
+            { id: 'BTN_AVAILABILITY', title: t.btnAvailability },
+            { id: 'BTN_PACKAGES', title: t.btnPackages },
+            { id: 'BTN_TEAM', title: t.btnTeam },
           ],
         );
       }
@@ -475,6 +637,7 @@ router.post('/', async (req, res) => {
       buttonId === 'BTN_PACKAGES' ||
       incoming.includes('explore packages') ||
       incoming.includes('explore wedding packages') ||
+      incoming.includes('पैकेज') ||
       incoming.includes('package') ||
       incoming.includes('price') ||
       incoming.includes('tariff')
@@ -484,7 +647,7 @@ router.post('/', async (req, res) => {
         awaitingDate: false,
         humanHandoffUntil: 0,
       });
-      await sendPackagesReply(from);
+      await sendPackagesReply(from, lang);
       return;
     }
 
@@ -492,17 +655,16 @@ router.post('/', async (req, res) => {
     if (
       buttonId === 'BTN_AVAILABILITY' ||
       incoming.includes('check availability') ||
-      incoming.includes('availability')
+      incoming.includes('availability') ||
+      incoming.includes('तारीख जांचें') ||
+      incoming.includes('उपलब्धता')
     ) {
       chatSessions.set(from, {
         ...session,
         awaitingDate: true,
         humanHandoffUntil: 0,
       });
-      await sendTextMessage(
-        from,
-        '📅 Please reply with your *event date(s)* in *DD-MM-YYYY* format (for example: *12-01-2027* or *10-01-2027, 11-01-2027, 12-01-2027*) so I can check live availability in our calendar.',
-      );
+      await sendTextMessage(from, t.askDates);
       return;
     }
 
@@ -511,30 +673,23 @@ router.post('/', async (req, res) => {
       buttonId === 'BTN_BOOK_NOW' ||
       incoming.includes('book a date') ||
       incoming.includes('book now') ||
-      incoming.includes('booking')
+      incoming.includes('booking') ||
+      incoming.includes('तारीख बुक करें') ||
+      incoming.includes('बुक')
     ) {
       const savedKeys = Array.isArray(session.selectedDateKeys)
         ? session.selectedDateKeys
         : [];
       const dateNote = savedKeys.length
-        ? ` for *${savedKeys.map(formatDisplayDate).join(', ')}*`
+        ? ` (${savedKeys.map(k => formatDisplayDate(k, lang)).join(', ')})`
         : '';
       const bookingUrl = buildBookingUrl(savedKeys);
 
-      await sendInteractiveButtons(
-        from,
-        [
-          `✨ Ready to lock in your event${dateNote}?`,
-          '',
-          'Complete your package & venue details on *Radha Rani Studio* to confirm your dates with an instant WhatsApp receipt:',
-          bookingUrl,
-        ].join('\n'),
-        [
-          { id: 'BTN_PACKAGES', title: 'Explore Packages' },
-          { id: 'BTN_AVAILABILITY', title: 'Check Availability' },
-          { id: 'BTN_TEAM', title: 'Talk to Our Team' },
-        ],
-      );
+      await sendInteractiveButtons(from, t.bookNowBody(dateNote, bookingUrl), [
+        { id: 'BTN_PACKAGES', title: t.btnPackages },
+        { id: 'BTN_AVAILABILITY', title: t.btnAvailability },
+        { id: 'BTN_TEAM', title: t.btnTeam },
+      ]);
       return;
     }
 
@@ -542,6 +697,7 @@ router.post('/', async (req, res) => {
     if (
       buttonId === 'BTN_TEAM' ||
       incoming.includes('talk to our team') ||
+      incoming.includes('टीम') ||
       incoming.includes('team') ||
       incoming.includes('call')
     ) {
@@ -550,19 +706,13 @@ router.post('/', async (req, res) => {
         awaitingDate: false,
         humanHandoffUntil: Date.now() + HUMAN_HANDOFF_MS,
       });
-      await sendTextMessage(
-        from,
-        '🙋‍♂️ Our team at *Radha Rani Studio* is happy to assist you! Share your event dates, venue/district, and requirements right here, or visit https://radharanistudio.in',
-      );
+      await sendTextMessage(from, t.teamReply);
       return;
     }
 
     // 6. If user was prompted for a date but typed an invalid format
     if (session.awaitingDate) {
-      await sendTextMessage(
-        from,
-        '⚠️ Please enter valid date(s) in *DD-MM-YYYY* format (for example: *12-01-2027* or *10-01-2027, 11-01-2027*), or type *Hi* to return to the main menu.',
-      );
+      await sendTextMessage(from, t.invalidDate);
       return;
     }
 
@@ -582,7 +732,7 @@ router.post('/', async (req, res) => {
     }
 
     // 7. Default Welcome menu with clean interactive reply buttons
-    await sendWelcomeReply(from);
+    await sendWelcomeReply(from, lang);
   } catch (err) {
     console.error('WhatsApp webhook error:', err.response?.data || err.message);
   }
