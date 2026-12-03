@@ -78,7 +78,7 @@ const COPY = {
     teamReply:
       '🙋‍♂️ Our team at *Radha Rani Studio* is happy to assist you! Share your event dates, venue/district, and requirements right here, or visit https://radharanistudio.in',
     invalidDate:
-      '⚠️ Please enter valid date(s) in *DD-MM-YYYY* format (for example: *12-01-2027* or *10-01-2027, 11-01-2027*), or type *Hi* to return to the main menu.',
+      '⚠️ Please enter valid date(s) in *DD-MM-YYYY* format (for example: *12-01-2027* or *10-01-2027, 11-01-2027*), or type *Menu* to return to the options.',
   },
   hi: {
     menuBody: [
@@ -132,7 +132,7 @@ const COPY = {
     teamReply:
       '🙋‍♂️ *राधा रानी स्टूडियो* की टीम आपकी सहायता के लिए तैयार है! कृपया अपनी तारीख, वेन्यू/ज़िला और ज़रूरत यहाँ लिखकर भेजें, या वेबसाइट देखें: https://radharanistudio.in',
     invalidDate:
-      '⚠️ कृपया सही तारीख *DD-MM-YYYY* फ़ॉर्मेट में लिखें (उदाहरण: *12-01-2027* या *10-01-2027, 11-01-2027*), या मुख्य मेनू के लिए *Hi* लिखें।',
+      '⚠️ कृपया सही तारीख *DD-MM-YYYY* फ़ॉर्मेट में लिखें (उदाहरण: *12-01-2027* या *10-01-2027, 11-01-2027*), या विकल्प देखने के लिए *Menu* लिखें।',
   },
 };
 
@@ -152,22 +152,10 @@ function parseExplicitLanguageSwitch(buttonId, text) {
     .trim()
     .toLowerCase();
   if (!clean) return null;
-  if (
-    clean === 'hi' ||
-    clean === 'hindi' ||
-    clean.includes('hindi') ||
-    clean.includes('हिन्दी') ||
-    clean.includes('हिंदी')
-  ) {
+  if (clean === 'hindi' || clean === 'हिन्दी' || clean === 'हिंदी') {
     return 'hi';
   }
-  if (
-    clean === 'en' ||
-    clean === 'english' ||
-    clean.includes('english') ||
-    clean.includes('अंग्रेजी') ||
-    clean.includes('अंग्रेज़ी')
-  ) {
+  if (clean === 'english' || clean === 'अंग्रेजी' || clean === 'अंग्रेज़ी') {
     return 'en';
   }
   return null;
@@ -180,7 +168,7 @@ async function getUserLanguage(waId, session) {
   try {
     const latestLangMsg = await WhatsAppMessage.findOne({
       waId,
-      type: 'language',
+      type: 'language_pref',
     })
       .sort({ timestamp: -1 })
       .select('body')
@@ -188,7 +176,7 @@ async function getUserLanguage(waId, session) {
     if (latestLangMsg?.body?.includes('[lang:hi]')) return 'hi';
     if (latestLangMsg?.body?.includes('[lang:en]')) return 'en';
   } catch (_) {
-    // Return null if lookup fails so user can choose language
+    // Return null so user gets the language prompt
   }
   return null;
 }
@@ -200,7 +188,7 @@ async function setUserLanguage(waId, session, lang) {
     waId,
     direction: 'outbound',
     senderType: 'bot',
-    type: 'language',
+    type: 'language_pref',
     body: normalized === 'hi' ? '[lang:hi]' : '[lang:en]',
     timestamp: new Date(),
   }).catch(err => console.error('Failed to log WA language:', err.message));
@@ -228,7 +216,6 @@ async function postWhatsAppMessage(payload) {
   return response.data?.messages?.[0]?.id || '';
 }
 
-// Free inside 24-hour customer service window (counts toward 1,000 free monthly Service messages)
 async function sendInteractiveButtons(to, bodyText, buttons) {
   if (!to) return;
 
@@ -243,7 +230,7 @@ async function sendInteractiveButtons(to, bodyText, buttons) {
           type: 'reply',
           reply: {
             id: btn.id,
-            title: String(btn.title).slice(0, 20), // Meta 20-char interactive button limit
+            title: String(btn.title).slice(0, 20),
           },
         })),
       },
@@ -293,10 +280,6 @@ function getIstTodayKey() {
   }).format(new Date());
 }
 
-/**
- * Extracts one or more valid dates (DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD, YYYY/MM/DD)
- * from a WhatsApp message, deduplicated and sorted chronologically (up to 7 dates).
- */
 function parseUserEventDates(text) {
   const input = String(text || '');
   const found = new Set();
@@ -481,7 +464,6 @@ router.post('/', async (req, res) => {
       '';
     const textBody = message.text?.body || '';
 
-    // Log every inbound customer message for the Admin WhatsApp Inbox
     const loggedBody =
       textBody ||
       buttonTitle ||
@@ -514,7 +496,7 @@ router.post('/', async (req, res) => {
     let lang = await getUserLanguage(from, prevSession);
     let session = { ...prevSession, lang };
 
-    // 0a. User tapped/typed language choice -> save language and send next menu right after
+    // 0a. User tapped English / हिन्दी button or explicitly typed "english" / "hindi"
     const requestedLang = parseExplicitLanguageSwitch(buttonId, textBody);
     if (requestedLang && parsedDateKeys.length === 0) {
       lang = await setUserLanguage(from, session, requestedLang);
@@ -529,9 +511,20 @@ router.post('/', async (req, res) => {
       return;
     }
 
-    // 0b. User asked to choose/change language -> show welcome + English/Hindi buttons
+    // 0b. Greetings or language change always show Welcome + English/हिन्दी buttons first
     if (
-      ['language', 'change language', 'भाषा', 'भाषा बदलें'].includes(incoming)
+      [
+        'hi',
+        'hello',
+        'hey',
+        'start',
+        'namaste',
+        'नमस्ते',
+        'language',
+        'change language',
+        'भाषा',
+        'भाषा बदलें',
+      ].includes(incoming)
     ) {
       chatSessions.set(from, {
         ...session,
@@ -554,7 +547,7 @@ router.post('/', async (req, res) => {
       (session.humanHandoffUntil && session.humanHandoffUntil > Date.now()) ||
       Boolean(recentAdminReply);
 
-    // 0c. First-time / unset language -> show welcome + English/Hindi buttons first
+    // 0c. First-time user who hasn't selected a language yet -> ask language first
     if (!lang) {
       if (isHumanHandoffActive) return;
       await sendWelcomeWithLanguageButtons(from);
@@ -563,8 +556,8 @@ router.post('/', async (req, res) => {
 
     const t = COPY[lang];
 
-    // Explicit menu trigger always clears human handoff pause and shows action menu
-    if (['menu', 'hi', 'hello', 'start', 'नमस्ते', 'मेनू'].includes(incoming)) {
+    // Menu shortcut shows options in their chosen language
+    if (['menu', 'मेनू'].includes(incoming)) {
       chatSessions.set(from, {
         ...session,
         awaitingDate: false,
@@ -632,7 +625,6 @@ router.post('/', async (req, res) => {
         return;
       }
 
-      // Multi-date availability summary
       const statusLines = checks.map(c =>
         c.available
           ? t.multiAvailableLine(c.display)
