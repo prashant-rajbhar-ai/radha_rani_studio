@@ -3,7 +3,6 @@ const axios = require('axios');
 const Booking = require('../models/bookingModel');
 const Package = require('../models/packageModel');
 const WhatsAppMessage = require('../models/whatsappMessageModel');
-const WhatsAppLanguage = require('../models/whatsappLanguageModel');
 const { expireTemporaryHolds } = require('../utils/bookingService');
 const {
   logWhatsappMessage,
@@ -140,21 +139,27 @@ function getWhatsAppConfig() {
   };
 }
 
-function detectRequestedLanguage(incomingText) {
-  const clean = String(incomingText || '')
+function parseLanguageMarkerOrText(text) {
+  const clean = String(text || '')
     .trim()
     .toLowerCase();
+  if (!clean) return null;
   if (
+    clean.includes('[lang:hi]') ||
     clean === 'hi' ||
     clean === 'hindi' ||
     clean.includes('hindi') ||
     clean.includes('हिन्दी') ||
     clean.includes('हिंदी') ||
-    clean.includes('अंग्रेजी नहीं')
+    clean.includes('पैकेज देखें') ||
+    clean.includes('तारीख जांचें') ||
+    clean.includes('तारीख बुक करें') ||
+    clean.includes('टीम से बात करें')
   ) {
     return 'hi';
   }
   if (
+    clean.includes('[lang:en]') ||
     clean === 'en' ||
     clean === 'english' ||
     clean.includes('english') ||
@@ -171,12 +176,14 @@ async function getUserLanguage(waId, session) {
     return session.lang;
   }
   try {
-    const doc = await WhatsAppLanguage.findOne({ waId }).select('lang').lean();
-    if (doc?.lang === 'hi' || doc?.lang === 'en') {
-      return doc.lang;
-    }
+    const latest = await WhatsAppMessage.findOne({ waId })
+      .sort({ timestamp: -1 })
+      .select('body')
+      .lean();
+    const detected = parseLanguageMarkerOrText(latest?.body);
+    if (detected) return detected;
   } catch (_) {
-    // Fallback to English if DB lookup fails
+    // Fallback to English if query fails
   }
   return 'en';
 }
@@ -184,11 +191,14 @@ async function getUserLanguage(waId, session) {
 async function setUserLanguage(waId, session, lang) {
   const normalized = lang === 'hi' ? 'hi' : 'en';
   chatSessions.set(waId, { ...session, lang: normalized });
-  await WhatsAppLanguage.findOneAndUpdate(
-    { waId },
-    { waId, lang: normalized },
-    { upsert: true, new: true },
-  ).catch(err => console.error('Failed to persist WA language:', err.message));
+  await logWhatsappMessage({
+    waId,
+    direction: 'outbound',
+    senderType: 'bot',
+    type: 'language',
+    body: normalized === 'hi' ? '[lang:hi]' : '[lang:en]',
+    timestamp: new Date(),
+  }).catch(err => console.error('Failed to log WA language:', err.message));
   return normalized;
 }
 
@@ -494,7 +504,8 @@ router.post('/', async (req, res) => {
 
     // Handle explicit language switch ("hindi" / "हिन्दी" / "english" / "अंग्रेजी")
     const requestedLang =
-      detectRequestedLanguage(textBody) || detectRequestedLanguage(incoming);
+      parseLanguageMarkerOrText(textBody) ||
+      parseLanguageMarkerOrText(incoming);
     if (requestedLang && parsedDateKeys.length === 0) {
       lang = await setUserLanguage(from, session, requestedLang);
       session = {
