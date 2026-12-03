@@ -14,23 +14,23 @@ const router = express.Router();
 const chatSessions = new Map();
 const HUMAN_HANDOFF_MS = 2 * 60 * 60 * 1000;
 
-const LANGUAGE_PROMPT = [
+const WELCOME_AND_LANGUAGE_PROMPT = [
   '🌸 *Welcome to Radha Rani Studio!* ❤️',
   '🌸 *राधा रानी स्टूडियो में आपका स्वागत है!* ❤️',
   '',
-  'Please choose your preferred language to continue:',
-  'कृपया आगे बढ़ने के लिए अपनी भाषा चुनें:',
+  'We specialize in wedding photography, cinematography, and capturing your special celebrations.',
+  'हम वेडिंग फोटोग्राफी और सिनेमैटोग्राफी के माध्यम से आपके खास पलों को संजोते हैं।',
+  '',
+  'Please select your preferred language:',
+  'कृपया अपनी भाषा चुनें:',
 ].join('\n');
 
 const COPY = {
   en: {
-    welcomeBody: [
-      '🌸 *Welcome to Radha Rani Studio!* ❤️',
+    menuBody: [
+      '✅ Language set to *English*.',
       '',
-      'We specialize in wedding photography, cinematography, and capturing your special celebrations.',
-      '',
-      '🌐 Language: *English* (Type *Hindi* or *language* anytime to switch)',
-      'Please tap on one of the options below to continue:',
+      'How can *Radha Rani Studio* help you today? Tap an option below:',
     ].join('\n'),
     btnPackages: 'Explore Packages',
     btnAvailability: 'Check Availability',
@@ -81,13 +81,10 @@ const COPY = {
       '⚠️ Please enter valid date(s) in *DD-MM-YYYY* format (for example: *12-01-2027* or *10-01-2027, 11-01-2027*), or type *Hi* to return to the main menu.',
   },
   hi: {
-    welcomeBody: [
-      '🌸 *राधा रानी स्टूडियो में आपका स्वागत है!* ❤️',
+    menuBody: [
+      '✅ भाषा *हिन्दी* चुन ली गई है।',
       '',
-      'हम वेडिंग फोटोग्राफी, सिनेमैटोग्राफी और आपके खास समारोहों को यादगार बनाने में विशेषज्ञ हैं।',
-      '',
-      '🌐 भाषा: *हिन्दी* (भाषा बदलने के लिए *English* या *भाषा* लिखें)',
-      'आगे बढ़ने के लिए नीचे दिए गए विकल्पों में से चुनें:',
+      '*राधा रानी स्टूडियो* आपकी क्या सहायता कर सकता है? नीचे दिए विकल्पों में से चुनें:',
     ].join('\n'),
     btnPackages: 'पैकेज देखें',
     btnAvailability: 'तारीख जांचें',
@@ -147,7 +144,7 @@ function getWhatsAppConfig() {
   };
 }
 
-function parseLanguageChoice(buttonId, text) {
+function parseExplicitLanguageSwitch(buttonId, text) {
   if (buttonId === 'LANG_HI') return 'hi';
   if (buttonId === 'LANG_EN') return 'en';
 
@@ -156,7 +153,6 @@ function parseLanguageChoice(buttonId, text) {
     .toLowerCase();
   if (!clean) return null;
   if (
-    clean.includes('[lang:hi]') ||
     clean === 'hi' ||
     clean === 'hindi' ||
     clean.includes('hindi') ||
@@ -166,7 +162,6 @@ function parseLanguageChoice(buttonId, text) {
     return 'hi';
   }
   if (
-    clean.includes('[lang:en]') ||
     clean === 'en' ||
     clean === 'english' ||
     clean.includes('english') ||
@@ -193,7 +188,7 @@ async function getUserLanguage(waId, session) {
     if (latestLangMsg?.body?.includes('[lang:hi]')) return 'hi';
     if (latestLangMsg?.body?.includes('[lang:en]')) return 'en';
   } catch (_) {
-    // Return null if lookup fails so user can select language
+    // Return null if lookup fails so user can choose language
   }
   return null;
 }
@@ -403,10 +398,19 @@ async function isDateAvailable(dateKey) {
   return !existingBooking;
 }
 
-async function sendLanguageSelection(from) {
-  await sendInteractiveButtons(from, LANGUAGE_PROMPT, [
+async function sendWelcomeWithLanguageButtons(from) {
+  await sendInteractiveButtons(from, WELCOME_AND_LANGUAGE_PROMPT, [
     { id: 'LANG_EN', title: 'English' },
     { id: 'LANG_HI', title: 'हिन्दी' },
+  ]);
+}
+
+async function sendActionMenu(from, lang = 'en') {
+  const t = COPY[lang] || COPY.en;
+  await sendInteractiveButtons(from, t.menuBody, [
+    { id: 'BTN_PACKAGES', title: t.btnPackages },
+    { id: 'BTN_AVAILABILITY', title: t.btnAvailability },
+    { id: 'BTN_TEAM', title: t.btnTeam },
   ]);
 }
 
@@ -439,15 +443,6 @@ async function sendPackagesReply(from, lang = 'en') {
       { id: 'BTN_TEAM', title: t.btnTeam },
     ],
   );
-}
-
-async function sendWelcomeReply(from, lang = 'en') {
-  const t = COPY[lang] || COPY.en;
-  await sendInteractiveButtons(from, t.welcomeBody, [
-    { id: 'BTN_PACKAGES', title: t.btnPackages },
-    { id: 'BTN_AVAILABILITY', title: t.btnAvailability },
-    { id: 'BTN_TEAM', title: t.btnTeam },
-  ]);
 }
 
 // Meta Webhook Verification
@@ -519,8 +514,8 @@ router.post('/', async (req, res) => {
     let lang = await getUserLanguage(from, prevSession);
     let session = { ...prevSession, lang };
 
-    // 0a. Explicit language switch or button tap ("LANG_EN", "LANG_HI", "hindi", "हिन्दी", "english")
-    const requestedLang = parseLanguageChoice(buttonId, textBody || incoming);
+    // 0a. User tapped/typed language choice -> save language and send next menu right after
+    const requestedLang = parseExplicitLanguageSwitch(buttonId, textBody);
     if (requestedLang && parsedDateKeys.length === 0) {
       lang = await setUserLanguage(from, session, requestedLang);
       session = {
@@ -530,11 +525,11 @@ router.post('/', async (req, res) => {
         humanHandoffUntil: 0,
       };
       chatSessions.set(from, session);
-      await sendWelcomeReply(from, lang);
+      await sendActionMenu(from, lang);
       return;
     }
 
-    // 0b. User asked to change/choose language
+    // 0b. User asked to choose/change language -> show welcome + English/Hindi buttons
     if (
       ['language', 'change language', 'भाषा', 'भाषा बदलें'].includes(incoming)
     ) {
@@ -543,7 +538,7 @@ router.post('/', async (req, res) => {
         awaitingDate: false,
         humanHandoffUntil: 0,
       });
-      await sendLanguageSelection(from);
+      await sendWelcomeWithLanguageButtons(from);
       return;
     }
 
@@ -559,23 +554,23 @@ router.post('/', async (req, res) => {
       (session.humanHandoffUntil && session.humanHandoffUntil > Date.now()) ||
       Boolean(recentAdminReply);
 
-    // 0c. If no language has been selected yet, ask first before showing menus
+    // 0c. First-time / unset language -> show welcome + English/Hindi buttons first
     if (!lang) {
       if (isHumanHandoffActive) return;
-      await sendLanguageSelection(from);
+      await sendWelcomeWithLanguageButtons(from);
       return;
     }
 
     const t = COPY[lang];
 
-    // Explicit menu trigger always clears human handoff pause
+    // Explicit menu trigger always clears human handoff pause and shows action menu
     if (['menu', 'hi', 'hello', 'start', 'नमस्ते', 'मेनू'].includes(incoming)) {
       chatSessions.set(from, {
         ...session,
         awaitingDate: false,
         humanHandoffUntil: 0,
       });
-      await sendWelcomeReply(from, lang);
+      await sendActionMenu(from, lang);
       return;
     }
 
@@ -778,8 +773,8 @@ router.post('/', async (req, res) => {
       return;
     }
 
-    // 7. Default Welcome menu in the user's selected language
-    await sendWelcomeReply(from, lang);
+    // 7. Default fallback menu in the user's chosen language
+    await sendActionMenu(from, lang);
   } catch (err) {
     console.error('WhatsApp webhook error:', err.response?.data || err.message);
   }
