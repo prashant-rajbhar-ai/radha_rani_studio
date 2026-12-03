@@ -14,6 +14,14 @@ const router = express.Router();
 const chatSessions = new Map();
 const HUMAN_HANDOFF_MS = 2 * 60 * 60 * 1000;
 
+const LANGUAGE_PROMPT = [
+  '🌸 *Welcome to Radha Rani Studio!* ❤️',
+  '🌸 *राधा रानी स्टूडियो में आपका स्वागत है!* ❤️',
+  '',
+  'Please choose your preferred language to continue:',
+  'कृपया आगे बढ़ने के लिए अपनी भाषा चुनें:',
+].join('\n');
+
 const COPY = {
   en: {
     welcomeBody: [
@@ -21,7 +29,7 @@ const COPY = {
       '',
       'We specialize in wedding photography, cinematography, and capturing your special celebrations.',
       '',
-      '🌐 Language: *English* (Type *Hindi* or *हिन्दी* anytime to switch)',
+      '🌐 Language: *English* (Type *Hindi* or *language* anytime to switch)',
       'Please tap on one of the options below to continue:',
     ].join('\n'),
     btnPackages: 'Explore Packages',
@@ -78,7 +86,7 @@ const COPY = {
       '',
       'हम वेडिंग फोटोग्राफी, सिनेमैटोग्राफी और आपके खास समारोहों को यादगार बनाने में विशेषज्ञ हैं।',
       '',
-      '🌐 भाषा: *हिन्दी* (अंग्रेज़ी के लिए *English* लिखें)',
+      '🌐 भाषा: *हिन्दी* (भाषा बदलने के लिए *English* या *भाषा* लिखें)',
       'आगे बढ़ने के लिए नीचे दिए गए विकल्पों में से चुनें:',
     ].join('\n'),
     btnPackages: 'पैकेज देखें',
@@ -139,7 +147,10 @@ function getWhatsAppConfig() {
   };
 }
 
-function parseLanguageMarkerOrText(text) {
+function parseLanguageChoice(buttonId, text) {
+  if (buttonId === 'LANG_HI') return 'hi';
+  if (buttonId === 'LANG_EN') return 'en';
+
   const clean = String(text || '')
     .trim()
     .toLowerCase();
@@ -150,11 +161,7 @@ function parseLanguageMarkerOrText(text) {
     clean === 'hindi' ||
     clean.includes('hindi') ||
     clean.includes('हिन्दी') ||
-    clean.includes('हिंदी') ||
-    clean.includes('पैकेज देखें') ||
-    clean.includes('तारीख जांचें') ||
-    clean.includes('तारीख बुक करें') ||
-    clean.includes('टीम से बात करें')
+    clean.includes('हिंदी')
   ) {
     return 'hi';
   }
@@ -176,16 +183,19 @@ async function getUserLanguage(waId, session) {
     return session.lang;
   }
   try {
-    const latest = await WhatsAppMessage.findOne({ waId })
+    const latestLangMsg = await WhatsAppMessage.findOne({
+      waId,
+      type: 'language',
+    })
       .sort({ timestamp: -1 })
       .select('body')
       .lean();
-    const detected = parseLanguageMarkerOrText(latest?.body);
-    if (detected) return detected;
+    if (latestLangMsg?.body?.includes('[lang:hi]')) return 'hi';
+    if (latestLangMsg?.body?.includes('[lang:en]')) return 'en';
   } catch (_) {
-    // Fallback to English if query fails
+    // Return null if lookup fails so user can select language
   }
-  return 'en';
+  return null;
 }
 
 async function setUserLanguage(waId, session, lang) {
@@ -393,6 +403,13 @@ async function isDateAvailable(dateKey) {
   return !existingBooking;
 }
 
+async function sendLanguageSelection(from) {
+  await sendInteractiveButtons(from, LANGUAGE_PROMPT, [
+    { id: 'LANG_EN', title: 'English' },
+    { id: 'LANG_HI', title: 'हिन्दी' },
+  ]);
+}
+
 async function sendPackagesReply(from, lang = 'en') {
   const t = COPY[lang] || COPY.en;
   let packageLines = t.defaultPackages;
@@ -502,10 +519,8 @@ router.post('/', async (req, res) => {
     let lang = await getUserLanguage(from, prevSession);
     let session = { ...prevSession, lang };
 
-    // Handle explicit language switch ("hindi" / "हिन्दी" / "english" / "अंग्रेजी")
-    const requestedLang =
-      parseLanguageMarkerOrText(textBody) ||
-      parseLanguageMarkerOrText(incoming);
+    // 0a. Explicit language switch or button tap ("LANG_EN", "LANG_HI", "hindi", "हिन्दी", "english")
+    const requestedLang = parseLanguageChoice(buttonId, textBody || incoming);
     if (requestedLang && parsedDateKeys.length === 0) {
       lang = await setUserLanguage(from, session, requestedLang);
       session = {
@@ -519,7 +534,39 @@ router.post('/', async (req, res) => {
       return;
     }
 
-    const t = COPY[lang] || COPY.en;
+    // 0b. User asked to change/choose language
+    if (
+      ['language', 'change language', 'भाषा', 'भाषा बदलें'].includes(incoming)
+    ) {
+      chatSessions.set(from, {
+        ...session,
+        awaitingDate: false,
+        humanHandoffUntil: 0,
+      });
+      await sendLanguageSelection(from);
+      return;
+    }
+
+    // Pause auto-prompt if customer asked for the team OR admin replied within the last 2 hours
+    const cleanWaId = String(from || '').replace(/\D/g, '');
+    const recentAdminReply = await WhatsAppMessage.exists({
+      waId: cleanWaId,
+      direction: 'outbound',
+      senderType: 'admin',
+      timestamp: { $gte: new Date(Date.now() - HUMAN_HANDOFF_MS) },
+    });
+    const isHumanHandoffActive =
+      (session.humanHandoffUntil && session.humanHandoffUntil > Date.now()) ||
+      Boolean(recentAdminReply);
+
+    // 0c. If no language has been selected yet, ask first before showing menus
+    if (!lang) {
+      if (isHumanHandoffActive) return;
+      await sendLanguageSelection(from);
+      return;
+    }
+
+    const t = COPY[lang];
 
     // Explicit menu trigger always clears human handoff pause
     if (['menu', 'hi', 'hello', 'start', 'नमस्ते', 'मेनू'].includes(incoming)) {
@@ -727,22 +774,11 @@ router.post('/', async (req, res) => {
       return;
     }
 
-    // Pause auto-welcome if customer asked for the team OR admin replied within the last 2 hours
-    const cleanWaId = String(from || '').replace(/\D/g, '');
-    const recentAdminReply = await WhatsAppMessage.exists({
-      waId: cleanWaId,
-      direction: 'outbound',
-      senderType: 'admin',
-      timestamp: { $gte: new Date(Date.now() - HUMAN_HANDOFF_MS) },
-    });
-    if (
-      (session.humanHandoffUntil && session.humanHandoffUntil > Date.now()) ||
-      recentAdminReply
-    ) {
+    if (isHumanHandoffActive) {
       return;
     }
 
-    // 7. Default Welcome menu with clean interactive reply buttons
+    // 7. Default Welcome menu in the user's selected language
     await sendWelcomeReply(from, lang);
   } catch (err) {
     console.error('WhatsApp webhook error:', err.response?.data || err.message);
