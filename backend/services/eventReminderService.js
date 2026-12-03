@@ -77,11 +77,6 @@ function buildVenueText(booking) {
   return unique.join(', ') || 'Venue to be confirmed';
 }
 
-/**
- * Extracts any saved event names from `eventSchedule` (Wedding, Haldi, Mehndi,
- * Tilak, Engagement, Birthday, Reception, Mundan, etc.) into single-line
- * Meta-safe strings for WhatsApp reminder templates.
- */
 function buildEventDetails(booking) {
   const packageName =
     booking.package?.name || booking.packageName || 'Photography Package';
@@ -159,11 +154,22 @@ function buildEventDetails(booking) {
 async function sendWhatsAppTemplate({ to, templateName, bodyParams }) {
   const whatsappToken = process.env.WHATSAPP_ACCESS_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const apiVersion = process.env.WHATSAPP_API_VERSION || 'v21.0';
+  const apiVersion = process.env.WHATSAPP_API_VERSION || 'v26.0';
+  const templateLang =
+    process.env.WHATSAPP_REMINDER_TEMPLATE_LANG ||
+    process.env.WHATSAPP_RECEIPT_TEMPLATE_LANG ||
+    process.env.WHATSAPP_RECEIPT_TEMPLATE_LANGUAGE ||
+    'en';
   const recipient = normalizePhone(to);
-  if (!recipient || !whatsappToken || !phoneNumberId) return;
 
-  await axios.post(
+  if (!recipient || !whatsappToken || !phoneNumberId) {
+    console.warn(
+      `[Reminders] Skipped ${templateName}: missing recipient or WhatsApp env vars.`,
+    );
+    return null;
+  }
+
+  const response = await axios.post(
     `https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`,
     {
       messaging_product: 'whatsapp',
@@ -171,7 +177,7 @@ async function sendWhatsAppTemplate({ to, templateName, bodyParams }) {
       type: 'template',
       template: {
         name: templateName,
-        language: { code: 'en' },
+        language: { code: templateLang },
         components: [
           {
             type: 'body',
@@ -190,6 +196,8 @@ async function sendWhatsAppTemplate({ to, templateName, bodyParams }) {
       },
     },
   );
+
+  return response.data?.messages?.[0]?.id || 'sent';
 }
 
 async function sendRemindersForWindow(windowConfig) {
@@ -209,9 +217,12 @@ async function sendRemindersForWindow(windowConfig) {
     [`remindersSent.${windowConfig.flagKey}`]: { $ne: true },
   });
 
+  console.log(
+    `[Reminders] Window ${windowConfig.flagKey} (${targetDateKey}): found ${bookings.length} pending booking(s).`,
+  );
+
   if (bookings.length === 0) return;
 
-  // Include both team members and admins with active accounts and phone numbers
   const staffRecipients = await User.find({
     role: { $in: ['team', 'admin'] },
     active: { $ne: false },
@@ -241,6 +252,10 @@ async function sendRemindersForWindow(windowConfig) {
   }
 
   const staffAndAdminList = Array.from(recipientMap.values());
+  console.log(
+    `[Reminders] Admin/Team recipients (${staffAndAdminList.length}):`,
+    staffAndAdminList.map(r => `${r.name} (${r.phoneNumber})`),
+  );
 
   for (const booking of bookings) {
     const { scheduleSummary, teamEventAndPackage } = buildEventDetails(booking);
@@ -253,27 +268,30 @@ async function sendRemindersForWindow(windowConfig) {
 
     let anySent = false;
 
-    // 1. Customer reminder (7d, 2d, or 1d before event)
+    // 1. Customer reminder
     if (customerPhone) {
       try {
-        await sendWhatsAppTemplate({
+        const msgId = await sendWhatsAppTemplate({
           to: customerPhone,
           templateName: 'booking_event_reminder',
           bodyParams: [clientName, scheduleSummary, venueText, bookingRef],
         });
+        console.log(
+          `[Reminders] Customer reminder sent (${customerPhone}) for ${bookingRef}: ${msgId}`,
+        );
         anySent = true;
       } catch (err) {
         console.error(
-          `Customer reminder failed for booking ${bookingRef}:`,
-          err.response?.data || err.message,
+          `[Reminders] Customer reminder failed (${customerPhone}) for ${bookingRef}:`,
+          JSON.stringify(err.response?.data || err.message),
         );
       }
     }
 
-    // 2. Team & Admin reminders (7d, 2d, or 1d before event)
+    // 2. Admin / Team reminders
     for (const recipient of staffAndAdminList) {
       try {
-        await sendWhatsAppTemplate({
+        const msgId = await sendWhatsAppTemplate({
           to: recipient.phoneNumber,
           templateName: 'team_event_notification',
           bodyParams: [
@@ -287,11 +305,14 @@ async function sendRemindersForWindow(windowConfig) {
             'Photography & Videography',
           ],
         });
+        console.log(
+          `[Reminders] Admin reminder sent (${recipient.phoneNumber}) for ${bookingRef}: ${msgId}`,
+        );
         anySent = true;
       } catch (err) {
         console.error(
-          `Staff/Admin reminder failed (${recipient.phoneNumber}) for booking ${bookingRef}:`,
-          err.response?.data || err.message,
+          `[Reminders] Admin reminder failed (${recipient.phoneNumber}) for ${bookingRef}:`,
+          JSON.stringify(err.response?.data || err.message),
         );
       }
     }
@@ -305,6 +326,7 @@ async function sendRemindersForWindow(windowConfig) {
 }
 
 async function runScheduledEventReminders() {
+  console.log('[Reminders] Starting scheduled event reminder check...');
   for (const windowConfig of REMINDER_WINDOWS) {
     await sendRemindersForWindow(windowConfig);
   }
@@ -312,13 +334,16 @@ async function runScheduledEventReminders() {
 
 function startEventReminderScheduler() {
   runScheduledEventReminders().catch(err =>
-    console.error('Initial reminder check failed:', err.message),
+    console.error('[Reminders] Initial reminder check failed:', err.message),
   );
 
   setInterval(
     () => {
       runScheduledEventReminders().catch(err =>
-        console.error('Scheduled reminder check failed:', err.message),
+        console.error(
+          '[Reminders] Scheduled reminder check failed:',
+          err.message,
+        ),
       );
     },
     60 * 60 * 1000,
