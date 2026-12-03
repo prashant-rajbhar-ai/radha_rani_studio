@@ -36,6 +36,9 @@ const COPY = {
     btnAvailability: 'Check Availability',
     btnBookNow: 'Book a Date',
     btnTeam: 'Talk to Our Team',
+    websiteCtaBody:
+      'Explore our photo & video galleries or book directly online:',
+    websiteCtaButton: 'Visit our website',
     packagesHeader: '📸 *Radha Rani Studio Packages*',
     packagesFooter:
       'Multi-day wedding functions (Haldi, Mehndi, Tilak & Wedding) can be reserved together online: https://radharanistudio.in',
@@ -90,6 +93,8 @@ const COPY = {
     btnAvailability: 'तारीख जांचें',
     btnBookNow: 'तारीख बुक करें',
     btnTeam: 'टीम से बात करें',
+    websiteCtaBody: 'हमारी फोटो व वीडियो गैलरी देखने और ऑनलाइन बुकिंग के लिए:',
+    websiteCtaButton: 'वेबसाइट देखें',
     packagesHeader: '📸 *राधा रानी स्टूडियो पैकेज*',
     packagesFooter:
       'कई दिनों के शादी समारोह (हल्दी, मेहंदी, तिलक और शादी) एक साथ ऑनलाइन बुक किए जा सकते हैं: https://radharanistudio.in',
@@ -230,7 +235,7 @@ async function sendInteractiveButtons(to, bodyText, buttons) {
           type: 'reply',
           reply: {
             id: btn.id,
-            title: String(btn.title).slice(0, 20),
+            title: String(btn.title).slice(0, 20), // Meta 20-char interactive button limit
           },
         })),
       },
@@ -246,6 +251,40 @@ async function sendInteractiveButtons(to, bodyText, buttons) {
     metaMessageId,
   }).catch(err =>
     console.error('Failed to log bot interactive reply:', err.message),
+  );
+}
+
+async function sendWebsiteCtaButton(to, lang = 'en') {
+  if (!to) return;
+
+  const t = COPY[lang] || COPY.en;
+  const websiteUrl = 'https://radharanistudio.in';
+
+  const metaMessageId = await postWhatsAppMessage({
+    to,
+    type: 'interactive',
+    interactive: {
+      type: 'cta_url',
+      body: { text: t.websiteCtaBody },
+      action: {
+        name: 'cta_url',
+        parameters: {
+          display_text: String(t.websiteCtaButton).slice(0, 20),
+          url: websiteUrl,
+        },
+      },
+    },
+  });
+
+  await logWhatsappMessage({
+    waId: to,
+    direction: 'outbound',
+    senderType: 'bot',
+    type: 'interactive',
+    body: `${t.websiteCtaBody} (${t.websiteCtaButton}: ${websiteUrl})`,
+    metaMessageId,
+  }).catch(err =>
+    console.error('Failed to log bot CTA URL reply:', err.message),
   );
 }
 
@@ -280,6 +319,10 @@ function getIstTodayKey() {
   }).format(new Date());
 }
 
+/**
+ * Extracts one or more valid dates (DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD, YYYY/MM/DD)
+ * from a WhatsApp message, deduplicated and sorted chronologically (up to 7 dates).
+ */
 function parseUserEventDates(text) {
   const input = String(text || '');
   const found = new Set();
@@ -395,6 +438,7 @@ async function sendActionMenu(from, lang = 'en') {
     { id: 'BTN_AVAILABILITY', title: t.btnAvailability },
     { id: 'BTN_TEAM', title: t.btnTeam },
   ]);
+  await sendWebsiteCtaButton(from, lang);
 }
 
 async function sendPackagesReply(from, lang = 'en') {
