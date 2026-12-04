@@ -785,8 +785,6 @@
           /></picture>
         </div>
 
-
-        
         <div class="item i">
           <picture
             ><source
@@ -966,12 +964,26 @@
           /></picture>
 
           <picture>
-            <!-- <source srcset="https://media.radharanistudio.in/images/signature - Edited.webp" type="image/webp"> -->
             <img
+              src="${esc(signatureUrl)}"
+              alt="Authorized Signature"
+              class="receipt-signature-img"
+              onerror="
+                if (!this.dataset.r2) {
+                  this.dataset.r2 = '1';
+                  this.src =
+                    'https://media.radharanistudio.in/images/signature%20-%20Edited.png';
+                } else {
+                  this.style.display = 'none';
+                }
+              "
+            />
+            <!-- <img
               class="overlap-image signature"
               src="https://media.radharanistudio.in/images/signature - Edited.png"
               alt="Image of signature of the owner"
-          /></picture>
+          />-->
+          </picture>
         </div>
       </div>
     </div>

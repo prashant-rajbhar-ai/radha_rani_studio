@@ -32,7 +32,36 @@ const COLORS = {
   pendingBorder: [0.937, 0.769, 0.749],
 };
 
+const ASSET_CONFIG = {
+  logo: {
+    fileNames: ['favicon-transparent.png', 'logo.png', 'whatsapp-preview.png'],
+    remoteUrls: [
+      'https://radharanistudio.in/images/favicon-transparent.png',
+      'https://media.radharanistudio.in/images/favicon-transparent.png',
+      'https://radharanistudio.in/images/logo.png',
+    ],
+    trimTransparent: false,
+  },
+  signature: {
+    fileNames: [
+      'signature - Edited.png',
+      'signature-edited.png',
+      'signature.png',
+      'signature.jpg',
+      'signature.jpeg',
+    ],
+    remoteUrls: [
+      'https://radharanistudio.in/images/signature%20-%20Edited.png',
+      'https://media.radharanistudio.in/images/signature%20-%20Edited.png',
+      'https://radharanistudio.in/images/signature.png',
+      'https://media.radharanistudio.in/images/signature.png',
+    ],
+    trimTransparent: true,
+  },
+};
+
 const imageCache = new Map();
+const remoteFetchInFlight = new Set();
 
 function ascii(value) {
   return String(value ?? '')
@@ -246,11 +275,11 @@ function paethPredictor(a, b, c) {
   return c;
 }
 
-function unfilterPngScanlines(raw, width, height, channels, bitDepth) {
+function unfilterPngBlock(raw, startOffset, width, height, channels, bitDepth) {
   const bytesPerPixel = Math.max(1, Math.ceil((bitDepth * channels) / 8));
   const stride = Math.ceil((width * bitDepth * channels) / 8);
   const out = Buffer.alloc(height * stride);
-  let srcOffset = 0;
+  let srcOffset = startOffset;
 
   for (let row = 0; row < height; row += 1) {
     const filterType = raw[srcOffset++];
@@ -275,19 +304,169 @@ function unfilterPngScanlines(raw, width, height, channels, bitDepth) {
     srcOffset += stride;
   }
 
-  return out;
+  return { data: out, stride, nextOffset: srcOffset };
 }
 
-function parsePngForPdf(buf, debugLabel = '') {
+function decodeScanlinePixels({
+  data,
+  stride,
+  passW,
+  passH,
+  colorType,
+  bitDepth,
+  palette,
+  trns,
+  fullW,
+  rgb,
+  alpha,
+  startCol = 0,
+  startRow = 0,
+  colInc = 1,
+  rowInc = 1,
+}) {
+  const sampleBytes = bitDepth === 16 ? 2 : 1;
+  const trnsGray =
+    colorType === 0 && trns && trns.length >= 2 ? trns.readUInt16BE(0) : -1;
+  const hasRgbTrns = Boolean(colorType === 2 && trns && trns.length >= 6);
+  const tR = hasRgbTrns ? trns.readUInt16BE(0) : -1;
+  const tG = hasRgbTrns ? trns.readUInt16BE(2) : -1;
+  const tB = hasRgbTrns ? trns.readUInt16BE(4) : -1;
+
+  for (let py = 0; py < passH; py += 1) {
+    const rowStart = py * stride;
+    const destY = startRow + py * rowInc;
+
+    for (let px = 0; px < passW; px += 1) {
+      const destX = startCol + px * colInc;
+      const pixelIndex = destY * fullW + destX;
+      const rOff = pixelIndex * 3;
+
+      if (colorType === 3) {
+        let idx;
+        if (bitDepth === 8) {
+          idx = data[rowStart + px];
+        } else {
+          const perByte = 8 / bitDepth;
+          const mask = (1 << bitDepth) - 1;
+          const byteVal = data[rowStart + Math.floor(px / perByte)];
+          const shift = 8 - bitDepth * ((px % perByte) + 1);
+          idx = (byteVal >> shift) & mask;
+        }
+        const palOff = Math.min(idx * 3, palette.length - 3);
+        rgb[rOff] = palette[palOff];
+        rgb[rOff + 1] = palette[palOff + 1];
+        rgb[rOff + 2] = palette[palOff + 2];
+        if (alpha)
+          alpha[pixelIndex] = trns && idx < trns.length ? trns[idx] : 255;
+      } else if (colorType === 0) {
+        let rawVal;
+        let g;
+        if (bitDepth < 8) {
+          const perByte = 8 / bitDepth;
+          const mask = (1 << bitDepth) - 1;
+          const byteVal = data[rowStart + Math.floor(px / perByte)];
+          const shift = 8 - bitDepth * ((px % perByte) + 1);
+          rawVal = (byteVal >> shift) & mask;
+          g = Math.round((rawVal * 255) / mask);
+        } else if (bitDepth === 8) {
+          rawVal = data[rowStart + px];
+          g = rawVal;
+        } else {
+          rawVal = data.readUInt16BE(rowStart + px * 2);
+          g = data[rowStart + px * 2];
+        }
+        rgb[rOff] = g;
+        rgb[rOff + 1] = g;
+        rgb[rOff + 2] = g;
+        if (alpha && trnsGray >= 0) {
+          alpha[pixelIndex] = rawVal === trnsGray ? 0 : 255;
+        }
+      } else if (colorType === 4) {
+        const p = rowStart + px * 2 * sampleBytes;
+        const g = data[p];
+        rgb[rOff] = g;
+        rgb[rOff + 1] = g;
+        rgb[rOff + 2] = g;
+        alpha[pixelIndex] = data[p + sampleBytes];
+      } else if (colorType === 2) {
+        const p = rowStart + px * 3 * sampleBytes;
+        rgb[rOff] = data[p];
+        rgb[rOff + 1] = data[p + sampleBytes];
+        rgb[rOff + 2] = data[p + 2 * sampleBytes];
+        if (alpha && hasRgbTrns) {
+          const rv = bitDepth === 16 ? data.readUInt16BE(p) : data[p];
+          const gv =
+            bitDepth === 16
+              ? data.readUInt16BE(p + sampleBytes)
+              : data[p + sampleBytes];
+          const bv =
+            bitDepth === 16
+              ? data.readUInt16BE(p + 2 * sampleBytes)
+              : data[p + 2 * sampleBytes];
+          alpha[pixelIndex] = rv === tR && gv === tG && bv === tB ? 0 : 255;
+        }
+      } else {
+        const p = rowStart + px * 4 * sampleBytes;
+        rgb[rOff] = data[p];
+        rgb[rOff + 1] = data[p + sampleBytes];
+        rgb[rOff + 2] = data[p + 2 * sampleBytes];
+        alpha[pixelIndex] = data[p + 3 * sampleBytes];
+      }
+    }
+  }
+}
+
+function trimTransparentBounds(parsed) {
+  if (!parsed || !parsed.alpha) return parsed;
+  const { width, height, rgb, alpha } = parsed;
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = 0; y < height; y += 1) {
+    const rowOff = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (alpha[rowOff + x] > 12) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (maxX < minX || maxY < minY) return parsed;
+
+  minX = Math.max(0, minX - 2);
+  minY = Math.max(0, minY - 2);
+  maxX = Math.min(width - 1, maxX + 2);
+  maxY = Math.min(height - 1, maxY + 2);
+
+  const newW = maxX - minX + 1;
+  const newH = maxY - minY + 1;
+  if (newW === width && newH === height) return parsed;
+
+  const newRgb = Buffer.alloc(newW * newH * 3);
+  const newAlpha = Buffer.alloc(newW * newH);
+
+  for (let y = 0; y < newH; y += 1) {
+    const srcRow = (minY + y) * width + minX;
+    const dstRow = y * newW;
+    rgb.copy(newRgb, dstRow * 3, srcRow * 3, (srcRow + newW) * 3);
+    alpha.copy(newAlpha, dstRow, srcRow, srcRow + newW);
+  }
+
+  return { width: newW, height: newH, rgb: newRgb, alpha: newAlpha };
+}
+
+function parsePngForPdf(buf, debugLabel = '', trimTransparent = false) {
   const pngSig = '89504e470d0a1a0a';
   if (
     !Buffer.isBuffer(buf) ||
     buf.length < 24 ||
     buf.subarray(0, 8).toString('hex') !== pngSig
   ) {
-    if (debugLabel) {
-      console.warn(`[ReceiptPDF] ${debugLabel} is not a valid PNG file.`);
-    }
     return null;
   }
 
@@ -330,8 +509,8 @@ function parsePngForPdf(buf, debugLabel = '') {
   if (
     !width ||
     !height ||
-    ![8, 16].includes(bitDepth) ||
-    interlace !== 0 ||
+    ![1, 2, 4, 8, 16].includes(bitDepth) ||
+    ![0, 1].includes(interlace) ||
     ![0, 2, 3, 4, 6].includes(colorType)
   ) {
     if (debugLabel) {
@@ -342,22 +521,11 @@ function parsePngForPdf(buf, debugLabel = '') {
     return null;
   }
 
-  if (colorType === 3 && (!palette || palette.length < 3 || bitDepth !== 8)) {
-    return null;
-  }
+  if (colorType === 3 && (!palette || palette.length < 3)) return null;
 
   const channelMap = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
   const channels = channelMap[colorType];
-  const sampleBytes = bitDepth === 16 ? 2 : 1;
   const inflated = zlib.inflateSync(Buffer.concat(idatChunks));
-  const pixels = unfilterPngScanlines(
-    inflated,
-    width,
-    height,
-    channels,
-    bitDepth,
-  );
-
   const pixelCount = width * height;
   const rgb = Buffer.alloc(pixelCount * 3);
   const needsAlpha =
@@ -366,85 +534,141 @@ function parsePngForPdf(buf, debugLabel = '') {
     Boolean(trns && [0, 2, 3].includes(colorType));
   const alpha = needsAlpha ? Buffer.alloc(pixelCount, 255) : null;
 
-  if (colorType === 3) {
-    for (let i = 0, r = 0; i < pixelCount; i += 1, r += 3) {
-      const idx = pixels[i];
-      const palOff = Math.min(idx * 3, palette.length - 3);
-      rgb[r] = palette[palOff];
-      rgb[r + 1] = palette[palOff + 1];
-      rgb[r + 2] = palette[palOff + 2];
-      if (alpha && trns && idx < trns.length) {
-        alpha[i] = trns[idx];
-      }
-    }
-  } else if (colorType === 0) {
-    const trnsGray = trns && trns.length >= 2 ? trns.readUInt16BE(0) : -1;
-    for (
-      let i = 0, p = 0, r = 0;
-      i < pixelCount;
-      i += 1, p += sampleBytes, r += 3
-    ) {
-      const g = pixels[p];
-      rgb[r] = g;
-      rgb[r + 1] = g;
-      rgb[r + 2] = g;
-      if (alpha && trnsGray >= 0) {
-        const rawVal = bitDepth === 16 ? pixels.readUInt16BE(p) : g;
-        alpha[i] = rawVal === trnsGray ? 0 : 255;
-      }
-    }
-  } else if (colorType === 4) {
-    for (
-      let i = 0, p = 0, r = 0;
-      i < pixelCount;
-      i += 1, p += 2 * sampleBytes, r += 3
-    ) {
-      const g = pixels[p];
-      rgb[r] = g;
-      rgb[r + 1] = g;
-      rgb[r + 2] = g;
-      alpha[i] = pixels[p + sampleBytes];
-    }
-  } else if (colorType === 2) {
-    const hasRgbTrns = Boolean(trns && trns.length >= 6);
-    const tR = hasRgbTrns ? trns.readUInt16BE(0) : -1;
-    const tG = hasRgbTrns ? trns.readUInt16BE(2) : -1;
-    const tB = hasRgbTrns ? trns.readUInt16BE(4) : -1;
-    for (
-      let i = 0, p = 0, r = 0;
-      i < pixelCount;
-      i += 1, p += 3 * sampleBytes, r += 3
-    ) {
-      rgb[r] = pixels[p];
-      rgb[r + 1] = pixels[p + sampleBytes];
-      rgb[r + 2] = pixels[p + 2 * sampleBytes];
-      if (alpha && hasRgbTrns) {
-        const rv = bitDepth === 16 ? pixels.readUInt16BE(p) : pixels[p];
-        const gv =
-          bitDepth === 16
-            ? pixels.readUInt16BE(p + sampleBytes)
-            : pixels[p + sampleBytes];
-        const bv =
-          bitDepth === 16
-            ? pixels.readUInt16BE(p + 2 * sampleBytes)
-            : pixels[p + 2 * sampleBytes];
-        alpha[i] = rv === tR && gv === tG && bv === tB ? 0 : 255;
-      }
-    }
+  if (interlace === 0) {
+    const block = unfilterPngBlock(
+      inflated,
+      0,
+      width,
+      height,
+      channels,
+      bitDepth,
+    );
+    decodeScanlinePixels({
+      data: block.data,
+      stride: block.stride,
+      passW: width,
+      passH: height,
+      colorType,
+      bitDepth,
+      palette,
+      trns,
+      fullW: width,
+      rgb,
+      alpha,
+    });
   } else {
-    for (
-      let i = 0, p = 0, r = 0;
-      i < pixelCount;
-      i += 1, p += 4 * sampleBytes, r += 3
-    ) {
-      rgb[r] = pixels[p];
-      rgb[r + 1] = pixels[p + sampleBytes];
-      rgb[r + 2] = pixels[p + 2 * sampleBytes];
-      alpha[i] = pixels[p + 3 * sampleBytes];
+    const adam7 = [
+      [0, 0, 8, 8],
+      [4, 0, 8, 8],
+      [0, 4, 4, 8],
+      [2, 0, 4, 4],
+      [0, 2, 2, 4],
+      [1, 0, 2, 2],
+      [0, 1, 1, 2],
+    ];
+    let passOffset = 0;
+    for (const [startCol, startRow, colInc, rowInc] of adam7) {
+      const passW = Math.ceil((width - startCol) / colInc);
+      const passH = Math.ceil((height - startRow) / rowInc);
+      if (passW <= 0 || passH <= 0) continue;
+      const block = unfilterPngBlock(
+        inflated,
+        passOffset,
+        passW,
+        passH,
+        channels,
+        bitDepth,
+      );
+      passOffset = block.nextOffset;
+      decodeScanlinePixels({
+        data: block.data,
+        stride: block.stride,
+        passW,
+        passH,
+        colorType,
+        bitDepth,
+        palette,
+        trns,
+        fullW: width,
+        rgb,
+        alpha,
+        startCol,
+        startRow,
+        colInc,
+        rowInc,
+      });
     }
   }
 
-  return { width, height, rgb, alpha };
+  let result = { width, height, rgb, alpha };
+  if (trimTransparent) {
+    result = trimTransparentBounds(result);
+  }
+
+  return {
+    type: 'png',
+    width: result.width,
+    height: result.height,
+    rgbCompressed: zlib.deflateSync(result.rgb),
+    smaskCompressed: result.alpha ? zlib.deflateSync(result.alpha) : null,
+  };
+}
+
+function parseJpegForPdf(buf) {
+  if (
+    !Buffer.isBuffer(buf) ||
+    buf.length < 4 ||
+    buf[0] !== 0xff ||
+    buf[1] !== 0xd8
+  ) {
+    return null;
+  }
+  let offset = 2;
+  while (offset + 4 < buf.length) {
+    if (buf[offset] !== 0xff) {
+      offset += 1;
+      continue;
+    }
+    while (offset < buf.length && buf[offset] === 0xff) offset += 1;
+    if (offset >= buf.length) break;
+    const marker = buf[offset++];
+    if (marker === 0xd9 || marker === 0xda) break;
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+    if (offset + 2 > buf.length) break;
+    const segLen = buf.readUInt16BE(offset);
+    if (
+      [
+        0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce,
+        0xcf,
+      ].includes(marker) &&
+      offset + 8 <= buf.length
+    ) {
+      const height = buf.readUInt16BE(offset + 3);
+      const width = buf.readUInt16BE(offset + 5);
+      const components = buf[offset + 7];
+      const colorSpace =
+        components === 1
+          ? '/DeviceGray'
+          : components === 4
+            ? '/DeviceCMYK'
+            : '/DeviceRGB';
+      return {
+        type: 'jpeg',
+        width,
+        height,
+        colorSpace,
+        jpegBuffer: buf,
+      };
+    }
+    offset += segLen;
+  }
+  return null;
+}
+
+function parseImageBufferForPdf(buf, debugLabel = '', trimTransparent = false) {
+  return (
+    parsePngForPdf(buf, debugLabel, trimTransparent) || parseJpegForPdf(buf)
+  );
 }
 
 function findFileCaseInsensitive(dirPath, targetName) {
@@ -461,8 +685,46 @@ function findFileCaseInsensitive(dirPath, targetName) {
   }
 }
 
-function loadPngXObject(cacheKey, fileNames) {
+async function fetchRemoteAssetIntoCache(cacheKey) {
+  if (imageCache.has(cacheKey) || remoteFetchInFlight.has(cacheKey)) return;
+  const cfg = ASSET_CONFIG[cacheKey];
+  if (!cfg || !cfg.remoteUrls?.length) return;
+
+  remoteFetchInFlight.add(cacheKey);
+  try {
+    for (const url of cfg.remoteUrls) {
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+        if (!res.ok) continue;
+        const ctype = String(
+          res.headers.get('content-type') || '',
+        ).toLowerCase();
+        if (ctype.includes('text/html')) continue;
+        const buf = Buffer.from(await res.arrayBuffer());
+        const xobj = parseImageBufferForPdf(buf, url, cfg.trimTransparent);
+        if (xobj) {
+          imageCache.set(cacheKey, xobj);
+          console.log(
+            `[ReceiptPDF] Loaded "${cacheKey}" from remote URL ${url} (${xobj.width}x${xobj.height})`,
+          );
+          return;
+        }
+      } catch (_) {
+        // Try next remote candidate
+      }
+    }
+    console.warn(
+      `[ReceiptPDF] Could not fetch "${cacheKey}" from any remote URL.`,
+    );
+  } finally {
+    remoteFetchInFlight.delete(cacheKey);
+  }
+}
+
+function loadImageXObject(cacheKey) {
   if (imageCache.has(cacheKey)) return imageCache.get(cacheKey);
+  const cfg = ASSET_CONFIG[cacheKey];
+  if (!cfg) return null;
 
   const roots = [
     path.resolve(__dirname, '../../frontend/images'),
@@ -473,48 +735,44 @@ function loadPngXObject(cacheKey, fileNames) {
   ];
 
   for (const root of roots) {
-    for (const name of fileNames) {
+    for (const name of cfg.fileNames) {
       const fullPath = findFileCaseInsensitive(root, name);
       if (!fullPath) continue;
       try {
-        const parsed = parsePngForPdf(fs.readFileSync(fullPath), fullPath);
-        if (!parsed) continue;
-        const xobj = {
-          width: parsed.width,
-          height: parsed.height,
-          rgbCompressed: zlib.deflateSync(parsed.rgb),
-          smaskCompressed: parsed.alpha ? zlib.deflateSync(parsed.alpha) : null,
-        };
-        imageCache.set(cacheKey, xobj);
-        return xobj;
+        const xobj = parseImageBufferForPdf(
+          fs.readFileSync(fullPath),
+          fullPath,
+          cfg.trimTransparent,
+        );
+        if (xobj) {
+          imageCache.set(cacheKey, xobj);
+          console.log(
+            `[ReceiptPDF] Loaded "${cacheKey}" from disk ${fullPath} (${xobj.width}x${xobj.height})`,
+          );
+          return xobj;
+        }
       } catch (err) {
         console.warn(`[ReceiptPDF] Failed reading ${fullPath}:`, err.message);
       }
     }
   }
 
-  console.warn(
-    `[ReceiptPDF] Could not load PNG asset "${cacheKey}" (searched ${fileNames.join(', ')}).`,
-  );
-  imageCache.set(cacheKey, false);
-  return false;
+  // Trigger non-blocking remote preload so subsequent PDFs have the asset cached
+  fetchRemoteAssetIntoCache(cacheKey).catch(() => {});
+  return null;
 }
+
+// Preload logo and signature immediately on server boot
+loadImageXObject('logo');
+loadImageXObject('signature');
 
 function buildPdf(booking) {
   const pages = [];
   let commands = [];
   let y = 38;
 
-  const logoXObject = loadPngXObject('logo', [
-    'favicon-transparent.png',
-    'logo.png',
-    'whatsapp-preview.png',
-  ]);
-  const sigXObject = loadPngXObject('signature', [
-    'signature - Edited.png',
-    'signature-edited.png',
-    'signature.png',
-  ]);
+  const logoXObject = loadImageXObject('logo');
+  const sigXObject = loadImageXObject('signature');
 
   const client = booking.user || booking.clientDetails || {};
   const pkg = booking.package || {};
@@ -618,7 +876,6 @@ function buildPdf(booking) {
     addText(value, centerX - w / 2, top, size, font, color);
   }
 
-  // Vector Indian Rupee symbol (₹) aligned to the exact text baseline
   function drawRupeeSign(x, top, size = 9, font = 'F1', color = COLORS.ink) {
     const isBold = font === 'F2' || font === 'F3';
     const baseY = PAGE_HEIGHT - top - size * 0.85;
@@ -819,7 +1076,6 @@ function buildPdf(booking) {
     commands = [];
     pages.push(commands);
 
-    // Classic studio double frame border on all four sides
     addRoundedRect(
       18,
       18,
@@ -841,12 +1097,12 @@ function buildPdf(booking) {
       0.7,
     );
 
-    y = 38;
+    y = 36;
 
     const hasLogo = Boolean(logoXObject);
-    // 1.5x logo dimensions (63pt height on Page 1 vs 42pt; 45pt on continuation vs 30pt)
+    // 1.5x logo size (63pt on Page 1 vs 42pt; 45pt on continuation vs 30pt)
     const logoMaxH = isContinuation ? 45 : 63;
-    const logoMaxW = isContinuation ? 64 : 90;
+    const logoMaxW = isContinuation ? 68 : 95;
     let textX = LEFT;
 
     if (hasLogo) {
@@ -877,7 +1133,6 @@ function buildPdf(booking) {
       return;
     }
 
-    // Left: Brand identity
     addText('RADHA RANI STUDIO', textX, y + 8, 18.5, 'F3', COLORS.espresso);
     addText(
       'Wedding Photography & Cinematography',
@@ -896,7 +1151,6 @@ function buildPdf(booking) {
       COLORS.muted,
     );
 
-    // Right: Receipt title, status pill & key metadata
     addTextRight('PAYMENT RECEIPT', RIGHT, y + 2, 12.5, 'F3', COLORS.espresso);
     drawStatusPill(RIGHT, y + 20, paymentStatus, statusPalette);
     addTextRight(
@@ -926,10 +1180,8 @@ function buildPdf(booking) {
     y += 18;
   }
 
-  // Begin Page 1
   startPage(false);
 
-  // Subtle thank-you subtitle
   addText(
     'Thank you for choosing Radha Rani Studio. Please retain this official receipt for your event records.',
     LEFT,
@@ -957,7 +1209,6 @@ function buildPdf(booking) {
   addText('TOTAL AMOUNT RECEIVED', LEFT + 16, y + 10, 7.6, 'F2', COLORS.muted);
   addMoneyText(amountPaid, LEFT + 16, y + 23, 19.5, 'F3', COLORS.espresso);
 
-  // Right metrics inside Hero Card
   const dividerX = RIGHT - 188;
   addLine(dividerX, y + 11, dividerX, y + heroH - 11, COLORS.border, 0.7);
 
@@ -978,7 +1229,7 @@ function buildPdf(booking) {
 
   y += heroH + 14;
 
-  // Side-by-Side Detail Cards: Client Details & Booking Details
+  // Side-by-Side Detail Cards
   const cardGap = 14;
   const cardW = (CONTENT_WIDTH - cardGap) / 2;
   const cardPad = 12;
@@ -1034,7 +1285,6 @@ function buildPdf(booking) {
 
   ensureSpace(cardH + 14);
 
-  // Left card: Client Details
   const leftCardX = LEFT;
   addRoundedRect(
     leftCardX,
@@ -1099,7 +1349,6 @@ function buildPdf(booking) {
     );
   });
 
-  // Right card: Booking Details
   const rightCardX = LEFT + cardW + cardGap;
   addRoundedRect(
     rightCardX,
@@ -1232,7 +1481,6 @@ function buildPdf(booking) {
     valueColor: COLORS.paidText,
   });
 
-  // Table header bar
   ensureSpace(24);
   addRect(LEFT, y, CONTENT_WIDTH, 22, COLORS.espresso);
   addText('DESCRIPTION', LEFT + 12, y + 7, 7.8, 'F2', COLORS.white);
@@ -1264,7 +1512,6 @@ function buildPdf(booking) {
     y += 23;
   });
 
-  // Highlighted Remaining Balance footer row
   ensureSpace(28);
   addRect(LEFT, y, CONTENT_WIDTH, 26, COLORS.creamDeep, COLORS.border, 0.7);
   addText(
@@ -1348,7 +1595,7 @@ function buildPdf(booking) {
     y += 14;
   }
 
-  // Bottom Sign-Off & Terms Block (1.5x signature: 222x78 vs previous 148x52)
+  // Bottom Sign-Off & Terms Block (1.5x signature: 222x78pt vs previous 148x52pt)
   const sigMaxW = 222;
   const sigMaxH = 78;
   const bottomBlockHeight = 122;
@@ -1363,7 +1610,6 @@ function buildPdf(booking) {
   addLine(LEFT, y, RIGHT, y, COLORS.gold, 0.9);
   const signRowTop = y + 10;
 
-  // Left Column: Studio Notes & Contact
   addText(
     'TERMS & STUDIO CONTACT',
     LEFT,
@@ -1374,7 +1620,7 @@ function buildPdf(booking) {
   );
   const noteLines = wrapTextByWidth(
     'Please contact Radha Rani Studio if any detail needs correction. Event schedule, coverage timings, and venue logistics should be confirmed directly with the studio.',
-    260,
+    255,
     7.8,
     'F1',
   );
@@ -1401,7 +1647,6 @@ function buildPdf(booking) {
     COLORS.goldDark,
   );
 
-  // Right Column: Authorized Signature (1.5x length)
   let sigCaptionY = signRowTop + 72;
   if (sigXObject) {
     const drawnH = drawImageFit(
@@ -1442,14 +1687,20 @@ function buildPdf(booking) {
   let logoObj = null;
   if (logoXObject) {
     const rgbId = nextObjId++;
-    const maskId = logoXObject.smaskCompressed ? nextObjId++ : null;
+    const maskId =
+      logoXObject.type === 'png' && logoXObject.smaskCompressed
+        ? nextObjId++
+        : null;
     logoObj = { rgbId, maskId, xobj: logoXObject };
   }
 
   let sigObj = null;
   if (sigXObject) {
     const rgbId = nextObjId++;
-    const maskId = sigXObject.smaskCompressed ? nextObjId++ : null;
+    const maskId =
+      sigXObject.type === 'png' && sigXObject.smaskCompressed
+        ? nextObjId++
+        : null;
     sigObj = { rgbId, maskId, xobj: sigXObject };
   }
 
@@ -1468,6 +1719,19 @@ function buildPdf(booking) {
 
   const streamEnd = Buffer.from('\nendstream', 'ascii');
   [logoObj, sigObj].filter(Boolean).forEach(imgEntry => {
+    if (imgEntry.xobj.type === 'jpeg') {
+      const jpgHeader = Buffer.from(
+        `<< /Type /XObject /Subtype /Image /Width ${imgEntry.xobj.width} /Height ${imgEntry.xobj.height} /ColorSpace ${imgEntry.xobj.colorSpace} /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgEntry.xobj.jpegBuffer.length} >>\nstream\n`,
+        'ascii',
+      );
+      objects[imgEntry.rgbId] = Buffer.concat([
+        jpgHeader,
+        imgEntry.xobj.jpegBuffer,
+        streamEnd,
+      ]);
+      return;
+    }
+
     const smaskBuf = imgEntry.xobj.smaskCompressed;
     const maskPart =
       imgEntry.maskId && smaskBuf ? ` /SMask ${imgEntry.maskId} 0 R` : '';

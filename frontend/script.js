@@ -2625,6 +2625,48 @@ function showBookingReceipt({
   }
 
   if (receiptOverlay) {
+    // Keep on-screen modal logo & signature scaled to 1.5x to match the PDF
+    const modalLogo = receiptOverlay.querySelector(".receipt-brand img");
+    if (modalLogo) {
+      modalLogo.style.width = "69px";
+      modalLogo.style.height = "69px";
+      modalLogo.style.flex = "0 0 69px";
+      modalLogo.style.objectFit = "contain";
+    }
+
+    const sigBlock = receiptOverlay.querySelector(".receipt-signature-block");
+    if (sigBlock) {
+      sigBlock.style.flex = "0 0 250px";
+      let sigImg = sigBlock.querySelector(".receipt-signature-img");
+      if (!sigImg) {
+        sigImg = document.createElement("img");
+        sigImg.className = "receipt-signature-img";
+        sigImg.alt = "Authorized Signature";
+        sigBlock.prepend(sigImg);
+      }
+      const sigFallbacks = [
+        "images/signature - Edited.png",
+        "https://radharanistudio.in/images/signature%20-%20Edited.png",
+        "https://media.radharanistudio.in/images/signature%20-%20Edited.png",
+      ];
+      let sigAttempt = 0;
+      sigImg.style.display = "block";
+      sigImg.style.width = "213px";
+      sigImg.style.maxWidth = "100%";
+      sigImg.style.height = "auto";
+      sigImg.style.maxHeight = "81px";
+      sigImg.style.objectFit = "contain";
+      sigImg.onerror = () => {
+        sigAttempt += 1;
+        if (sigAttempt < sigFallbacks.length) {
+          sigImg.src = sigFallbacks[sigAttempt];
+        } else {
+          sigImg.style.display = "none";
+        }
+      };
+      sigImg.src = sigFallbacks[0];
+    }
+
     receiptOverlay.classList.remove("hidden");
     receiptOverlay.setAttribute("aria-hidden", "false");
     document.body.classList.add("no-scroll");
@@ -2652,7 +2694,41 @@ receiptOverlay?.addEventListener("click", (event) => {
 });
 document
   .getElementById("booking-receipt-print")
-  ?.addEventListener("click", () => window.print());
+  ?.addEventListener("click", async () => {
+    const feedback = document.getElementById("receipt-share-feedback");
+    const printButton = document.getElementById("booking-receipt-print");
+    try {
+      if (printButton) printButton.disabled = true;
+      if (feedback)
+        feedback.textContent = "Opening official PDF receipt for printing…";
+      const blob = await getCurrentReceiptPdf();
+      const url = URL.createObjectURL(blob);
+      const printWin = window.open(url, "_blank");
+      if (printWin) {
+        printWin.addEventListener("load", () => {
+          try {
+            printWin.focus();
+            printWin.print();
+          } catch (_) {
+            // PDF viewer provides its own print button
+          }
+        });
+        window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+        if (feedback) feedback.textContent = "";
+      } else {
+        URL.revokeObjectURL(url);
+        downloadReceiptBlob(blob);
+        if (feedback)
+          feedback.textContent =
+            "Pop-up blocked — your official PDF receipt was downloaded for printing.";
+      }
+    } catch (error) {
+      console.warn("Falling back to browser print:", error);
+      window.print();
+    } finally {
+      if (printButton) printButton.disabled = false;
+    }
+  });
 document
   .getElementById("booking-receipt-share")
   ?.addEventListener("click", async () => {
