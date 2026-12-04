@@ -388,12 +388,13 @@ function buildFeedbackSlideMarkup(item, index) {
       ? '<i class="fa-solid fa-star"></i>'
       : '<i class="fa-regular fa-star"></i>',
   ).join("");
+
   const mainImages = [
-    `${R2_IMAGES_BASE}/image3.jpg`,
-    `${R2_IMAGES_BASE}/image10.jpg`,
-    `${R2_IMAGES_BASE}/image5.jpg`,
-    `${R2_IMAGES_BASE}/image6.jpg`,
-    `${R2_IMAGES_BASE}/image8.jpg`,
+    `${R2_IMAGES_BASE}/image3.webp`,
+    `${R2_IMAGES_BASE}/image10.webp`,
+    `${R2_IMAGES_BASE}/image5.webp`,
+    `${R2_IMAGES_BASE}/image6.webp`,
+    `${R2_IMAGES_BASE}/image8.webp`,
   ];
   const mainImg = mainImages[index % mainImages.length];
 
@@ -406,14 +407,14 @@ function buildFeedbackSlideMarkup(item, index) {
         <h6 class="client-info">— ${escapeFeedbackHtml(item.clientName)}, ${escapeFeedbackHtml(item.locationLabel)}</h6>
       </div>
       <div class="main-image feed-image">
-        <img src="${mainImg}" alt="Wedding photography by Radha Rani Studio" />
+        <img src="${mainImg}" alt="Wedding photography by Radha Rani Studio" loading="lazy" />
       </div>
-      <div class="image3 feed-image"><img src="${R2_IMAGES_BASE}/image3.jpg" alt="" /></div>
-      <div class="image4 feed-image"><img src="${R2_IMAGES_BASE}/image4.jpg" alt="" /></div>
-      <div class="image10 feed-image"><img src="${R2_IMAGES_BASE}/image10.jpg" alt="" /></div>
-      <div class="image11 feed-image"><img src="${R2_IMAGES_BASE}/image11.jpg" alt="" /></div>
-      <div class="image6 feed-image"><img src="${R2_IMAGES_BASE}/image6.jpg" alt="" /></div>
-      <div class="image9 feed-image"><img src="${R2_IMAGES_BASE}/image9.jpg" alt="" /></div>
+      <div class="image3 feed-image"><img src="${R2_IMAGES_BASE}/image3.webp" alt="" loading="lazy" /></div>
+      <div class="image4 feed-image"><img src="${R2_IMAGES_BASE}/image4.webp" alt="" loading="lazy" /></div>
+      <div class="image10 feed-image"><img src="${R2_IMAGES_BASE}/image10.webp" alt="" loading="lazy" /></div>
+      <div class="image11 feed-image"><img src="${R2_IMAGES_BASE}/image11.webp" alt="" loading="lazy" /></div>
+      <div class="image6 feed-image"><img src="${R2_IMAGES_BASE}/image6.webp" alt="" loading="lazy" /></div>
+      <div class="image9 feed-image"><img src="${R2_IMAGES_BASE}/image9.webp" alt="" loading="lazy" /></div>
     </div>
   `;
 }
