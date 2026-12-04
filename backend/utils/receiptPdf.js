@@ -1595,10 +1595,10 @@ function buildPdf(booking) {
     y += 14;
   }
 
-  // Bottom Sign-Off & Terms Block (1.5x signature: 222x78pt vs previous 148x52pt)
-  const sigMaxW = 222;
-  const sigMaxH = 78;
-  const bottomBlockHeight = 122;
+  // Bottom Sign-Off & Terms Block (1.2x signature: 178x62pt vs original 148x52pt)
+  const sigMaxW = 178;
+  const sigMaxH = 62;
+  const bottomBlockHeight = 110;
   const targetBottomY = PAGE_HEIGHT - 58 - bottomBlockHeight;
 
   if (y + bottomBlockHeight > PAGE_HEIGHT - 58) {
@@ -1620,7 +1620,7 @@ function buildPdf(booking) {
   );
   const noteLines = wrapTextByWidth(
     'Please contact Radha Rani Studio if any detail needs correction. Event schedule, coverage timings, and venue logistics should be confirmed directly with the studio.',
-    255,
+    280,
     7.8,
     'F1',
   );
@@ -1647,29 +1647,29 @@ function buildPdf(booking) {
     COLORS.goldDark,
   );
 
-  let sigCaptionY = signRowTop + 72;
+  let sigCaptionY = signRowTop + 58;
   if (sigXObject) {
     const drawnH = drawImageFit(
       'ImSig',
       sigXObject,
-      RIGHT - 2,
+      RIGHT - 4,
       signRowTop - 2,
       sigMaxW,
       sigMaxH,
     );
-    sigCaptionY = Math.max(signRowTop - 2 + drawnH + 4, signRowTop + 72);
+    sigCaptionY = Math.max(signRowTop - 2 + drawnH + 4, signRowTop + 58);
   } else {
     addTextRight(
       'Prashant',
       RIGHT - 16,
-      signRowTop + 26,
-      22,
+      signRowTop + 20,
+      19,
       'F4',
       COLORS.espresso,
     );
   }
 
-  addLine(RIGHT - 226, sigCaptionY, RIGHT, sigCaptionY, COLORS.border, 0.8);
+  addLine(RIGHT - 190, sigCaptionY, RIGHT, sigCaptionY, COLORS.border, 0.8);
   addTextRight('Prashant', RIGHT, sigCaptionY + 6, 8.6, 'F2', COLORS.espresso);
   addTextRight(
     'Authorized Signatory, Radha Rani Studio',

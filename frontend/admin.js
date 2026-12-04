@@ -720,7 +720,7 @@
     );
   }
 
-  function openAdminPrintReceipt(booking) {
+  function openAdminPrintReceipt(booking, existingWin = null) {
     const client =
       booking.user && typeof booking.user === "object"
         ? booking.user
@@ -772,7 +772,10 @@
       booking.venue,
     );
 
-    const printWin = window.open("", "_blank", "width=840,height=1060");
+    const printWin =
+      existingWin && !existingWin.closed
+        ? existingWin
+        : window.open("", "_blank", "width=840,height=1060");
     if (!printWin) {
       setFeedback(
         "Please allow pop-ups in your browser to print the A4 receipt.",
@@ -787,14 +790,8 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
 
-    const logoUrl = new URL(
-      "images/favicon-transparent.png",
-      window.location.href,
-    ).href;
-    const signatureUrl = new URL(
-      "images/signature - Edited.png",
-      window.location.href,
-    ).href;
+    const logoUrl = `${new URL("images/favicon-transparent.png", window.location.href).href}?v=2`;
+    const signatureUrl = `${new URL("images/signature - Edited.png", window.location.href).href}?v=2`;
 
     const ledgerRows = [];
     const hasItemizedExtras =
@@ -917,6 +914,7 @@
       `
       : "";
 
+    printWin.document.open();
     printWin.document.write(`<!doctype html>
 <html lang="en">
 <head>
@@ -931,8 +929,7 @@
     .receipt-frame-inner { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: space-between; gap: 18px; width: 100%; padding: 9mm 10mm 7mm; border: 0.9px solid #e1a932; border-radius: 5px; background: #ffffff; }
     .receipt-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-bottom: 14px; border-bottom: 1.5px solid #e1a932; }
     .receipt-brand { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
-    .receipt-signature-block { flex: 0 0 250px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; gap: 3px; }
-.receipt-signature-img { width: 213px; max-width: 100%; height: auto; max-height: 81px; object-fit: contain; }
+    .receipt-brand img { width: 69px; height: 69px; flex: 0 0 69px; object-fit: contain; }
     .receipt-brand-copy p { margin: 0; line-height: 1.3; }
     .receipt-studio-name { font-family: Georgia, "Times New Roman", serif; font-size: 21px; font-weight: 700; letter-spacing: 0.04em; color: #312418; }
     .receipt-studio-tagline { margin-top: 2px; font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: 13px; color: #a87515; }
@@ -994,7 +991,7 @@
     .receipt-contact-line { margin-top: 8px !important; font-weight: 700; color: #312418 !important; }
     .receipt-site-line { margin-top: 2px !important; color: #a87515 !important; }
     .receipt-signature-block { flex: 0 0 220px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; gap: 3px; }
-    .receipt-signature-img { width: 142px; max-width: 100%; height: auto; max-height: 54px; object-fit: contain; }
+    .receipt-signature-img { width: 170px; max-width: 100%; height: auto; max-height: 65px; object-fit: contain; }
     .receipt-signature-rule { width: 100%; height: 1px; background: #e6dccc; margin: 2px 0 3px; }
     .receipt-signature-block strong { font-size: 12.5px; color: #312418; }
     .receipt-signature-caption { color: #74695d; font-size: 10.5px; }
@@ -1007,7 +1004,7 @@
       <div class="receipt-body-top">
         <header class="receipt-header">
           <div class="receipt-brand">
-            <img src="${esc(logoUrl)}" alt="Radha Rani Studio logo" onerror="this.style.display='none'" />
+            <img src="${esc(logoUrl)}" alt="Radha Rani Studio logo" onerror="if(!this.dataset.r2){this.dataset.r2='1';this.src='https://media.radharanistudio.in/images/favicon-transparent.png?v=2';}else{this.style.display='none';}" />
             <div class="receipt-brand-copy">
               <p class="receipt-studio-name">RADHA RANI STUDIO</p>
               <p class="receipt-studio-tagline">Wedding Photography &amp; Cinematography</p>
@@ -1096,7 +1093,7 @@
             <p class="receipt-site-line">https://radharanistudio.in</p>
           </div>
           <div class="receipt-signature-block">
-            <img src="${esc(signatureUrl)}" alt="Authorized Signature" class="receipt-signature-img" onerror="this.style.display='none'" />
+            <img src="${esc(signatureUrl)}" alt="Authorized Signature" class="receipt-signature-img" onerror="if(!this.dataset.r2){this.dataset.r2='1';this.src='https://media.radharanistudio.in/images/signature%20-%20Edited.png?v=2';}else{this.style.display='none';}" />
             <div class="receipt-signature-rule"></div>
             <strong>Prashant</strong>
             <span class="receipt-signature-caption">Authorized Signatory, Radha Rani Studio</span>
@@ -1471,6 +1468,12 @@
         printButton.className = "table-action-btn table-action-btn-print";
         printButton.textContent = "Print receipt";
         printButton.addEventListener("click", async () => {
+          const win = window.open("", "_blank");
+          if (win) {
+            win.document.title = "Loading Receipt…";
+            win.document.body.innerHTML =
+              '<p style="font-family:sans-serif;padding:24px;color:#312418;">Loading official PDF receipt…</p>';
+          }
           printButton.disabled = true;
           printButton.textContent = "Opening PDF…";
           try {
@@ -1478,24 +1481,19 @@
               `${API}/bookings/${encodeURIComponent(booking._id)}/receipt.pdf`,
               { headers: { Authorization: `Bearer ${token()}` } },
             );
-            if (!res.ok) throw new Error("PDF endpoint unavailable");
+            if (!res.ok) throw new Error(`PDF HTTP ${res.status}`);
             const blob = await res.blob();
             const url = URL.createObjectURL(blob);
-            const win = window.open(url, "_blank");
-            if (win) {
-              win.addEventListener("load", () => {
-                try {
-                  win.focus();
-                  win.print();
-                } catch (_) {}
-              });
+            if (win && !win.closed) {
+              win.location.replace(url);
               window.setTimeout(() => URL.revokeObjectURL(url), 60000);
             } else {
-              URL.revokeObjectURL(url);
-              openAdminPrintReceipt(booking);
+              window.open(url, "_blank");
+              window.setTimeout(() => URL.revokeObjectURL(url), 60000);
             }
-          } catch (_) {
-            openAdminPrintReceipt(booking);
+          } catch (err) {
+            console.warn("Falling back to admin HTML receipt:", err);
+            openAdminPrintReceipt(booking, win);
           } finally {
             printButton.disabled = false;
             printButton.textContent = "Print receipt";
