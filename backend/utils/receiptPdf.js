@@ -278,13 +278,16 @@ function unfilterPngScanlines(raw, width, height, channels, bitDepth) {
   return out;
 }
 
-function parsePngForPdf(buf) {
+function parsePngForPdf(buf, debugLabel = '') {
   const pngSig = '89504e470d0a1a0a';
   if (
     !Buffer.isBuffer(buf) ||
     buf.length < 24 ||
     buf.subarray(0, 8).toString('hex') !== pngSig
   ) {
+    if (debugLabel) {
+      console.warn(`[ReceiptPDF] ${debugLabel} is not a valid PNG file.`);
+    }
     return null;
   }
 
@@ -296,6 +299,7 @@ function parsePngForPdf(buf) {
   let interlace = 0;
   const idatChunks = [];
   let palette = null;
+  let trns = null;
 
   while (offset + 12 <= buf.length) {
     const length = buf.readUInt32BE(offset);
@@ -312,6 +316,8 @@ function parsePngForPdf(buf) {
       interlace = buf[dataStart + 12];
     } else if (type === 'PLTE') {
       palette = buf.subarray(dataStart, dataEnd);
+    } else if (type === 'tRNS') {
+      trns = buf.subarray(dataStart, dataEnd);
     } else if (type === 'IDAT') {
       idatChunks.push(buf.subarray(dataStart, dataEnd));
     } else if (type === 'IEND') {
@@ -321,14 +327,28 @@ function parsePngForPdf(buf) {
     offset = dataEnd + 4;
   }
 
-  if (!width || !height || bitDepth !== 8 || interlace !== 0) {
+  if (
+    !width ||
+    !height ||
+    ![8, 16].includes(bitDepth) ||
+    interlace !== 0 ||
+    ![0, 2, 3, 4, 6].includes(colorType)
+  ) {
+    if (debugLabel) {
+      console.warn(
+        `[ReceiptPDF] Unsupported PNG format for ${debugLabel}: colorType=${colorType}, bitDepth=${bitDepth}, interlace=${interlace}`,
+      );
+    }
     return null;
   }
 
-  if (![2, 3, 6].includes(colorType)) return null;
-  if (colorType === 3 && (!palette || palette.length < 3)) return null;
+  if (colorType === 3 && (!palette || palette.length < 3 || bitDepth !== 8)) {
+    return null;
+  }
 
-  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : 1;
+  const channelMap = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+  const channels = channelMap[colorType];
+  const sampleBytes = bitDepth === 16 ? 2 : 1;
   const inflated = zlib.inflateSync(Buffer.concat(idatChunks));
   const pixels = unfilterPngScanlines(
     inflated,
@@ -338,32 +358,107 @@ function parsePngForPdf(buf) {
     bitDepth,
   );
 
-  const rgb = Buffer.alloc(width * height * 3);
-  const alpha = colorType === 6 ? Buffer.alloc(width * height) : null;
+  const pixelCount = width * height;
+  const rgb = Buffer.alloc(pixelCount * 3);
+  const needsAlpha =
+    colorType === 4 ||
+    colorType === 6 ||
+    Boolean(trns && [0, 2, 3].includes(colorType));
+  const alpha = needsAlpha ? Buffer.alloc(pixelCount, 255) : null;
 
   if (colorType === 3) {
-    for (let i = 0, r = 0; i < width * height; i += 1, r += 3) {
-      const idx = Math.min(pixels[i] * 3, palette.length - 3);
-      rgb[r] = palette[idx];
-      rgb[r + 1] = palette[idx + 1];
-      rgb[r + 2] = palette[idx + 2];
+    for (let i = 0, r = 0; i < pixelCount; i += 1, r += 3) {
+      const idx = pixels[i];
+      const palOff = Math.min(idx * 3, palette.length - 3);
+      rgb[r] = palette[palOff];
+      rgb[r + 1] = palette[palOff + 1];
+      rgb[r + 2] = palette[palOff + 2];
+      if (alpha && trns && idx < trns.length) {
+        alpha[i] = trns[idx];
+      }
+    }
+  } else if (colorType === 0) {
+    const trnsGray = trns && trns.length >= 2 ? trns.readUInt16BE(0) : -1;
+    for (
+      let i = 0, p = 0, r = 0;
+      i < pixelCount;
+      i += 1, p += sampleBytes, r += 3
+    ) {
+      const g = pixels[p];
+      rgb[r] = g;
+      rgb[r + 1] = g;
+      rgb[r + 2] = g;
+      if (alpha && trnsGray >= 0) {
+        const rawVal = bitDepth === 16 ? pixels.readUInt16BE(p) : g;
+        alpha[i] = rawVal === trnsGray ? 0 : 255;
+      }
+    }
+  } else if (colorType === 4) {
+    for (
+      let i = 0, p = 0, r = 0;
+      i < pixelCount;
+      i += 1, p += 2 * sampleBytes, r += 3
+    ) {
+      const g = pixels[p];
+      rgb[r] = g;
+      rgb[r + 1] = g;
+      rgb[r + 2] = g;
+      alpha[i] = pixels[p + sampleBytes];
+    }
+  } else if (colorType === 2) {
+    const hasRgbTrns = Boolean(trns && trns.length >= 6);
+    const tR = hasRgbTrns ? trns.readUInt16BE(0) : -1;
+    const tG = hasRgbTrns ? trns.readUInt16BE(2) : -1;
+    const tB = hasRgbTrns ? trns.readUInt16BE(4) : -1;
+    for (
+      let i = 0, p = 0, r = 0;
+      i < pixelCount;
+      i += 1, p += 3 * sampleBytes, r += 3
+    ) {
+      rgb[r] = pixels[p];
+      rgb[r + 1] = pixels[p + sampleBytes];
+      rgb[r + 2] = pixels[p + 2 * sampleBytes];
+      if (alpha && hasRgbTrns) {
+        const rv = bitDepth === 16 ? pixels.readUInt16BE(p) : pixels[p];
+        const gv =
+          bitDepth === 16
+            ? pixels.readUInt16BE(p + sampleBytes)
+            : pixels[p + sampleBytes];
+        const bv =
+          bitDepth === 16
+            ? pixels.readUInt16BE(p + 2 * sampleBytes)
+            : pixels[p + 2 * sampleBytes];
+        alpha[i] = rv === tR && gv === tG && bv === tB ? 0 : 255;
+      }
     }
   } else {
     for (
-      let i = 0, p = 0, r = 0, a = 0;
-      i < width * height;
-      i += 1, p += channels, r += 3
+      let i = 0, p = 0, r = 0;
+      i < pixelCount;
+      i += 1, p += 4 * sampleBytes, r += 3
     ) {
       rgb[r] = pixels[p];
-      rgb[r + 1] = pixels[p + 1];
-      rgb[r + 2] = pixels[p + 2];
-      if (alpha) {
-        alpha[a++] = pixels[p + 3];
-      }
+      rgb[r + 1] = pixels[p + sampleBytes];
+      rgb[r + 2] = pixels[p + 2 * sampleBytes];
+      alpha[i] = pixels[p + 3 * sampleBytes];
     }
   }
 
   return { width, height, rgb, alpha };
+}
+
+function findFileCaseInsensitive(dirPath, targetName) {
+  try {
+    if (!fs.existsSync(dirPath)) return null;
+    const exact = path.join(dirPath, targetName);
+    if (fs.existsSync(exact)) return exact;
+    const lowerTarget = targetName.toLowerCase();
+    const entries = fs.readdirSync(dirPath);
+    const match = entries.find(entry => entry.toLowerCase() === lowerTarget);
+    return match ? path.join(dirPath, match) : null;
+  } catch (_) {
+    return null;
+  }
 }
 
 function loadPngXObject(cacheKey, fileNames) {
@@ -372,16 +467,17 @@ function loadPngXObject(cacheKey, fileNames) {
   const roots = [
     path.resolve(__dirname, '../../frontend/images'),
     path.resolve(__dirname, '../public/images'),
+    path.resolve(__dirname, '../assets/images'),
     path.resolve(process.cwd(), 'frontend/images'),
     path.resolve(process.cwd(), 'images'),
   ];
 
   for (const root of roots) {
     for (const name of fileNames) {
-      const fullPath = path.join(root, name);
+      const fullPath = findFileCaseInsensitive(root, name);
+      if (!fullPath) continue;
       try {
-        if (!fs.existsSync(fullPath)) continue;
-        const parsed = parsePngForPdf(fs.readFileSync(fullPath));
+        const parsed = parsePngForPdf(fs.readFileSync(fullPath), fullPath);
         if (!parsed) continue;
         const xobj = {
           width: parsed.width,
@@ -392,11 +488,14 @@ function loadPngXObject(cacheKey, fileNames) {
         imageCache.set(cacheKey, xobj);
         return xobj;
       } catch (err) {
-        // Continue checking candidate paths.
+        console.warn(`[ReceiptPDF] Failed reading ${fullPath}:`, err.message);
       }
     }
   }
 
+  console.warn(
+    `[ReceiptPDF] Could not load PNG asset "${cacheKey}" (searched ${fileNames.join(', ')}).`,
+  );
   imageCache.set(cacheKey, false);
   return false;
 }
@@ -404,13 +503,18 @@ function loadPngXObject(cacheKey, fileNames) {
 function buildPdf(booking) {
   const pages = [];
   let commands = [];
-  let y = 40;
+  let y = 38;
 
   const logoXObject = loadPngXObject('logo', [
     'favicon-transparent.png',
+    'logo.png',
     'whatsapp-preview.png',
   ]);
-  const sigXObject = loadPngXObject('signature', ['signature - Edited.png']);
+  const sigXObject = loadPngXObject('signature', [
+    'signature - Edited.png',
+    'signature-edited.png',
+    'signature.png',
+  ]);
 
   const client = booking.user || booking.clientDetails || {};
   const pkg = booking.package || {};
@@ -651,6 +755,23 @@ function buildPdf(booking) {
     commands.push(parts.join(' '));
   }
 
+  function drawImageFitLeft(alias, imgObj, leftX, top, maxWidth, maxHeight) {
+    if (!imgObj) return { width: 0, height: 0 };
+    const aspect = imgObj.width / imgObj.height;
+    let drawW = maxWidth;
+    let drawH = drawW / aspect;
+    if (drawH > maxHeight) {
+      drawH = maxHeight;
+      drawW = drawH * aspect;
+    }
+    const offsetY = (maxHeight - drawH) / 2;
+    const bottomY = PAGE_HEIGHT - (top + offsetY) - drawH;
+    commands.push(
+      `q ${drawW.toFixed(2)} 0 0 ${drawH.toFixed(2)} ${leftX.toFixed(2)} ${bottomY.toFixed(2)} cm /${alias} Do Q`,
+    );
+    return { width: drawW, height: drawH };
+  }
+
   function drawImageFit(alias, imgObj, rightX, top, maxWidth, maxHeight) {
     if (!imgObj) return 0;
     const aspect = imgObj.width / imgObj.height;
@@ -720,41 +841,48 @@ function buildPdf(booking) {
       0.7,
     );
 
-    y = 40;
+    y = 38;
 
     const hasLogo = Boolean(logoXObject);
-    const logoSize = isContinuation ? 30 : 42;
-    const textX = hasLogo ? LEFT + logoSize + 12 : LEFT;
+    // 1.5x logo dimensions (63pt height on Page 1 vs 42pt; 45pt on continuation vs 30pt)
+    const logoMaxH = isContinuation ? 45 : 63;
+    const logoMaxW = isContinuation ? 64 : 90;
+    let textX = LEFT;
 
     if (hasLogo) {
-      const logoBottom = PAGE_HEIGHT - y - logoSize;
-      commands.push(
-        `q ${logoSize} 0 0 ${logoSize} ${LEFT} ${logoBottom.toFixed(2)} cm /ImLogo Do Q`,
+      const drawn = drawImageFitLeft(
+        'ImLogo',
+        logoXObject,
+        LEFT,
+        y,
+        logoMaxW,
+        logoMaxH,
       );
+      textX = LEFT + drawn.width + 12;
     }
 
     if (isContinuation) {
-      addText('RADHA RANI STUDIO', textX, y + 3, 13, 'F3', COLORS.espresso);
+      addText('RADHA RANI STUDIO', textX, y + 10, 13, 'F3', COLORS.espresso);
       addText(
         `Payment Receipt (${shortReceiptCode}) - Continued`,
         textX,
-        y + 18,
+        y + 26,
         8.2,
         'F1',
         COLORS.muted,
       );
-      y += 42;
+      y += 53;
       addLine(LEFT, y, RIGHT, y, COLORS.gold, 1);
       y += 16;
       return;
     }
 
     // Left: Brand identity
-    addText('RADHA RANI STUDIO', textX, y + 1, 18.5, 'F3', COLORS.espresso);
+    addText('RADHA RANI STUDIO', textX, y + 8, 18.5, 'F3', COLORS.espresso);
     addText(
       'Wedding Photography & Cinematography',
       textX,
-      y + 22,
+      y + 30,
       9.5,
       'F4',
       COLORS.goldDark,
@@ -762,28 +890,28 @@ function buildPdf(booking) {
     addText(
       '37A, Vishukiya, Ratanpura, Mau, Uttar Pradesh 221706',
       textX,
-      y + 35,
+      y + 44,
       7.8,
       'F1',
       COLORS.muted,
     );
 
     // Right: Receipt title, status pill & key metadata
-    addTextRight('PAYMENT RECEIPT', RIGHT, y + 1, 12.5, 'F3', COLORS.espresso);
-    drawStatusPill(RIGHT, y + 18, paymentStatus, statusPalette);
+    addTextRight('PAYMENT RECEIPT', RIGHT, y + 2, 12.5, 'F3', COLORS.espresso);
+    drawStatusPill(RIGHT, y + 20, paymentStatus, statusPalette);
     addTextRight(
       `Receipt No: ${shortReceiptCode}`,
       RIGHT,
-      y + 41,
+      y + 43,
       8,
       'F2',
       COLORS.ink,
     );
-    addTextRight(`Issued: ${issuedAt}`, RIGHT, y + 52, 7.6, 'F1', COLORS.muted);
+    addTextRight(`Issued: ${issuedAt}`, RIGHT, y + 54, 7.6, 'F1', COLORS.muted);
 
-    y += 68;
+    y += 74;
     addLine(LEFT, y, RIGHT, y, COLORS.gold, 1.1);
-    y += 15;
+    y += 14;
   };
 
   function ensureSpace(height) {
@@ -810,7 +938,7 @@ function buildPdf(booking) {
     'F4',
     COLORS.muted,
   );
-  y += 17;
+  y += 16;
 
   // Hero Amount Received Summary Card
   const heroH = 60;
@@ -848,9 +976,9 @@ function buildPdf(booking) {
     balance <= 0 ? COLORS.paidText : COLORS.goldDark,
   );
 
-  y += heroH + 15;
+  y += heroH + 14;
 
-  // Side-by-Side Detail Cards: Client Details & Event Details
+  // Side-by-Side Detail Cards: Client Details & Booking Details
   const cardGap = 14;
   const cardW = (CONTENT_WIDTH - cardGap) / 2;
   const cardPad = 12;
@@ -1039,7 +1167,7 @@ function buildPdf(booking) {
     );
   });
 
-  y += cardH + 15;
+  y += cardH + 14;
 
   // Payment Summary Ledger Table
   addSectionHeader('Payment Summary');
@@ -1155,7 +1283,7 @@ function buildPdf(booking) {
     'F3',
     balance <= 0 ? COLORS.paidText : COLORS.goldDark,
   );
-  y += 36;
+  y += 34;
 
   // Payment History 4-Column Table
   const entries = Array.isArray(booking.paymentEntries)
@@ -1220,10 +1348,10 @@ function buildPdf(booking) {
     y += 14;
   }
 
-  // Bottom Sign-Off & Terms Block (anchored neatly above the inner frame footer)
-  const sigMaxW = 148;
-  const sigMaxH = 52;
-  const bottomBlockHeight = 104;
+  // Bottom Sign-Off & Terms Block (1.5x signature: 222x78 vs previous 148x52)
+  const sigMaxW = 222;
+  const sigMaxH = 78;
+  const bottomBlockHeight = 122;
   const targetBottomY = PAGE_HEIGHT - 58 - bottomBlockHeight;
 
   if (y + bottomBlockHeight > PAGE_HEIGHT - 58) {
@@ -1233,7 +1361,7 @@ function buildPdf(booking) {
   }
 
   addLine(LEFT, y, RIGHT, y, COLORS.gold, 0.9);
-  const signRowTop = y + 14;
+  const signRowTop = y + 10;
 
   // Left Column: Studio Notes & Contact
   addText(
@@ -1246,7 +1374,7 @@ function buildPdf(booking) {
   );
   const noteLines = wrapTextByWidth(
     'Please contact Radha Rani Studio if any detail needs correction. Event schedule, coverage timings, and venue logistics should be confirmed directly with the studio.',
-    295,
+    260,
     7.8,
     'F1',
   );
@@ -1255,12 +1383,12 @@ function buildPdf(booking) {
     addText(line, LEFT, noteY, 7.8, 'F1', COLORS.muted);
     noteY += 10.5;
   });
-  noteY += 5;
+  noteY += 6;
   addText(
     '+91 7458006822  |  radharanistudio2026@gmail.com',
     LEFT,
     noteY,
-    8.2,
+    8.1,
     'F2',
     COLORS.espresso,
   );
@@ -1273,30 +1401,30 @@ function buildPdf(booking) {
     COLORS.goldDark,
   );
 
-  // Right Column: Authorized Signature
-  let sigCaptionY = signRowTop + 56;
+  // Right Column: Authorized Signature (1.5x length)
+  let sigCaptionY = signRowTop + 72;
   if (sigXObject) {
     const drawnH = drawImageFit(
       'ImSig',
       sigXObject,
-      RIGHT - 8,
-      signRowTop - 4,
+      RIGHT - 2,
+      signRowTop - 2,
       sigMaxW,
       sigMaxH,
     );
-    sigCaptionY = Math.max(signRowTop + drawnH + 4, signRowTop + 50);
+    sigCaptionY = Math.max(signRowTop - 2 + drawnH + 4, signRowTop + 72);
   } else {
     addTextRight(
       'Prashant',
       RIGHT - 16,
-      signRowTop + 18,
-      16,
+      signRowTop + 26,
+      22,
       'F4',
       COLORS.espresso,
     );
   }
 
-  addLine(RIGHT - 185, sigCaptionY, RIGHT, sigCaptionY, COLORS.border, 0.8);
+  addLine(RIGHT - 226, sigCaptionY, RIGHT, sigCaptionY, COLORS.border, 0.8);
   addTextRight('Prashant', RIGHT, sigCaptionY + 6, 8.6, 'F2', COLORS.espresso);
   addTextRight(
     'Authorized Signatory, Radha Rani Studio',
