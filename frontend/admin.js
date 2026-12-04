@@ -991,7 +991,7 @@
     .receipt-contact-line { margin-top: 8px !important; font-weight: 700; color: #312418 !important; }
     .receipt-site-line { margin-top: 2px !important; color: #a87515 !important; }
     .receipt-signature-block { flex: 0 0 220px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; gap: 3px; }
-    .receipt-signature-img { width: 170px; max-width: 100%; height: auto; max-height: 65px; object-fit: contain; }
+    .receipt-signature-img { width: 142px; max-width: 100%; height: auto; max-height: 54px; object-fit: contain; }
     .receipt-signature-rule { width: 100%; height: 1px; background: #e6dccc; margin: 2px 0 3px; }
     .receipt-signature-block strong { font-size: 12.5px; color: #312418; }
     .receipt-signature-caption { color: #74695d; font-size: 10.5px; }

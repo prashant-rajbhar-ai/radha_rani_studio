@@ -227,6 +227,7 @@ async function sendBookingReceiptEmail(booking, options = {}) {
     attachments.push({
       filename: 'rrs-logo.png',
       content: logoBuf,
+      contentType: 'image/png',
       disposition: 'inline',
       content_id: 'rrs-logo',
     });
@@ -238,6 +239,7 @@ async function sendBookingReceiptEmail(booking, options = {}) {
     attachments.push({
       filename: 'rrs-signature.png',
       content: sigBuf,
+      contentType: 'image/png',
       disposition: 'inline',
       content_id: 'rrs-signature',
     });
@@ -339,7 +341,7 @@ async function sendBookingReceiptEmail(booking, options = {}) {
                 <a href="https://radharanistudio.in" style="color:#a87515;text-decoration:none;">https://radharanistudio.in</a>
               </td>
               <td style="padding-top:16px;text-align:right;vertical-align:bottom;">
-                <img src="${sigSrc}" alt="Authorized Signature" style="height:62px;width:auto;max-width:192px;display:block;margin-left:auto;margin-bottom:4px;object-fit:contain;" />
+                <img src="${sigSrc}" alt="Authorized Signature" style="height:52px;width:auto;max-width:160px;display:block;margin-left:auto;margin-bottom:4px;object-fit:contain;" />
                 <div style="border-top:1px solid #d9cbb8;padding-top:5px;font-size:13px;font-weight:bold;color:#312418;">Prashant</div>
                 <div style="font-size:11px;color:#7a6f65;">Authorized Signatory, Radha Rani Studio</div>
               </td>

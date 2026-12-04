@@ -2625,18 +2625,48 @@ function showBookingReceipt({
   }
 
   if (receiptOverlay) {
-    // Keep on-screen modal logo & signature scaled to 1.5x to match the PDF
-    const modalLogo = receiptOverlay.querySelector(".receipt-brand img");
+    if (!document.getElementById("rrs-receipt-scale-style")) {
+      const styleEl = document.createElement("style");
+      styleEl.id = "rrs-receipt-scale-style";
+      styleEl.textContent = `
+        #booking-receipt-overlay .receipt-brand img,
+        #booking-receipt-overlay .receipt-header img,
+        #booking-receipt-overlay img[alt*="logo" i] {
+          width: 69px !important;
+          height: 69px !important;
+          max-width: 69px !important;
+          max-height: 69px !important;
+          flex: 0 0 69px !important;
+          object-fit: contain !important;
+        }
+        #booking-receipt-overlay .receipt-signature-block {
+          flex: 0 0 220px !important;
+        }
+        #booking-receipt-overlay .receipt-signature-img {
+          display: block !important;
+          width: 142px !important;
+          max-width: 100% !important;
+          height: auto !important;
+          max-height: 54px !important;
+          object-fit: contain !important;
+        }
+      `;
+      document.head.appendChild(styleEl);
+    }
+
+    const modalLogo = receiptOverlay.querySelector(
+      '.receipt-brand img, .receipt-header img, img[alt*="logo" i]',
+    );
     if (modalLogo) {
-      modalLogo.style.width = "69px";
-      modalLogo.style.height = "69px";
-      modalLogo.style.flex = "0 0 69px";
-      modalLogo.style.objectFit = "contain";
+      modalLogo.style.setProperty("width", "69px", "important");
+      modalLogo.style.setProperty("height", "69px", "important");
+      modalLogo.style.setProperty("flex", "0 0 69px", "important");
+      modalLogo.style.setProperty("object-fit", "contain", "important");
     }
 
     const sigBlock = receiptOverlay.querySelector(".receipt-signature-block");
     if (sigBlock) {
-      sigBlock.style.flex = "0 0 250px";
+      sigBlock.style.setProperty("flex", "0 0 220px", "important");
       let sigImg = sigBlock.querySelector(".receipt-signature-img");
       if (!sigImg) {
         sigImg = document.createElement("img");
@@ -2645,17 +2675,17 @@ function showBookingReceipt({
         sigBlock.prepend(sigImg);
       }
       const sigFallbacks = [
-        "images/signature - Edited.png",
-        "https://radharanistudio.in/images/signature%20-%20Edited.png",
-        "https://media.radharanistudio.in/images/signature%20-%20Edited.png",
+        "images/signature - Edited.png?v=2",
+        "https://radharanistudio.in/images/signature%20-%20Edited.png?v=2",
+        "https://media.radharanistudio.in/images/signature%20-%20Edited.png?v=2",
       ];
       let sigAttempt = 0;
-      sigImg.style.display = "block";
-      sigImg.style.width = "213px";
-      sigImg.style.maxWidth = "100%";
-      sigImg.style.height = "auto";
-      sigImg.style.maxHeight = "81px";
-      sigImg.style.objectFit = "contain";
+      sigImg.style.setProperty("display", "block", "important");
+      sigImg.style.setProperty("width", "142px", "important");
+      sigImg.style.setProperty("max-width", "100%", "important");
+      sigImg.style.setProperty("height", "auto", "important");
+      sigImg.style.setProperty("max-height", "54px", "important");
+      sigImg.style.setProperty("object-fit", "contain", "important");
       sigImg.onerror = () => {
         sigAttempt += 1;
         if (sigAttempt < sigFallbacks.length) {
@@ -2697,22 +2727,20 @@ document
   ?.addEventListener("click", async () => {
     const feedback = document.getElementById("receipt-share-feedback");
     const printButton = document.getElementById("booking-receipt-print");
+    const printWin = window.open("", "_blank");
+    if (printWin) {
+      printWin.document.title = "Loading Receipt…";
+      printWin.document.body.innerHTML =
+        '<p style="font-family:sans-serif;padding:24px;color:#312418;">Loading official PDF receipt…</p>';
+    }
     try {
       if (printButton) printButton.disabled = true;
       if (feedback)
         feedback.textContent = "Opening official PDF receipt for printing…";
       const blob = await getCurrentReceiptPdf();
       const url = URL.createObjectURL(blob);
-      const printWin = window.open(url, "_blank");
-      if (printWin) {
-        printWin.addEventListener("load", () => {
-          try {
-            printWin.focus();
-            printWin.print();
-          } catch (_) {
-            // PDF viewer provides its own print button
-          }
-        });
+      if (printWin && !printWin.closed) {
+        printWin.location.replace(url);
         window.setTimeout(() => URL.revokeObjectURL(url), 60000);
         if (feedback) feedback.textContent = "";
       } else {
@@ -2724,6 +2752,7 @@ document
       }
     } catch (error) {
       console.warn("Falling back to browser print:", error);
+      if (printWin && !printWin.closed) printWin.close();
       window.print();
     } finally {
       if (printButton) printButton.disabled = false;

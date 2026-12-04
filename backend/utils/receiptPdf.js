@@ -1595,10 +1595,10 @@ function buildPdf(booking) {
     y += 14;
   }
 
-  // Bottom Sign-Off & Terms Block (1.2x signature: 178x62pt vs original 148x52pt)
-  const sigMaxW = 178;
-  const sigMaxH = 62;
-  const bottomBlockHeight = 110;
+  // Bottom Sign-Off & Terms Block (1x signature: 148x52pt, 1.5x logo kept)
+  const sigMaxW = 148;
+  const sigMaxH = 52;
+  const bottomBlockHeight = 104;
   const targetBottomY = PAGE_HEIGHT - 58 - bottomBlockHeight;
 
   if (y + bottomBlockHeight > PAGE_HEIGHT - 58) {
@@ -1608,7 +1608,7 @@ function buildPdf(booking) {
   }
 
   addLine(LEFT, y, RIGHT, y, COLORS.gold, 0.9);
-  const signRowTop = y + 10;
+  const signRowTop = y + 14;
 
   addText(
     'TERMS & STUDIO CONTACT',
@@ -1620,7 +1620,7 @@ function buildPdf(booking) {
   );
   const noteLines = wrapTextByWidth(
     'Please contact Radha Rani Studio if any detail needs correction. Event schedule, coverage timings, and venue logistics should be confirmed directly with the studio.',
-    280,
+    295,
     7.8,
     'F1',
   );
@@ -1629,12 +1629,12 @@ function buildPdf(booking) {
     addText(line, LEFT, noteY, 7.8, 'F1', COLORS.muted);
     noteY += 10.5;
   });
-  noteY += 6;
+  noteY += 5;
   addText(
     '+91 7458006822  |  radharanistudio2026@gmail.com',
     LEFT,
     noteY,
-    8.1,
+    8.2,
     'F2',
     COLORS.espresso,
   );
@@ -1647,29 +1647,29 @@ function buildPdf(booking) {
     COLORS.goldDark,
   );
 
-  let sigCaptionY = signRowTop + 58;
+  let sigCaptionY = signRowTop + 56;
   if (sigXObject) {
     const drawnH = drawImageFit(
       'ImSig',
       sigXObject,
-      RIGHT - 4,
-      signRowTop - 2,
+      RIGHT - 8,
+      signRowTop - 4,
       sigMaxW,
       sigMaxH,
     );
-    sigCaptionY = Math.max(signRowTop - 2 + drawnH + 4, signRowTop + 58);
+    sigCaptionY = Math.max(signRowTop + drawnH + 4, signRowTop + 50);
   } else {
     addTextRight(
       'Prashant',
       RIGHT - 16,
-      signRowTop + 20,
-      19,
+      signRowTop + 18,
+      16,
       'F4',
       COLORS.espresso,
     );
   }
 
-  addLine(RIGHT - 190, sigCaptionY, RIGHT, sigCaptionY, COLORS.border, 0.8);
+  addLine(RIGHT - 185, sigCaptionY, RIGHT, sigCaptionY, COLORS.border, 0.8);
   addTextRight('Prashant', RIGHT, sigCaptionY + 6, 8.6, 'F2', COLORS.espresso);
   addTextRight(
     'Authorized Signatory, Radha Rani Studio',
