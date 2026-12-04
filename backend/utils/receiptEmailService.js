@@ -3,6 +3,39 @@ const path = require('path');
 const sendEmail = require('./email');
 const generateReceiptPdf = require('./receiptPdf');
 
+const EMAIL_ASSETS = {
+  logo: {
+    fileNames: ['favicon-transparent.png', 'logo.png', 'whatsapp-preview.png'],
+    remoteUrls: [
+      'https://media.radharanistudio.in/images/favicon-transparent.png',
+      'https://radharanistudio.in/images/favicon-transparent.png',
+      'https://media.radharanistudio.in/images/logo.png',
+      'https://radharanistudio.in/images/logo.png',
+    ],
+    fallbackUrl:
+      'https://media.radharanistudio.in/images/favicon-transparent.png',
+  },
+  signature: {
+    fileNames: [
+      'signature - Edited.png',
+      'signature-edited.png',
+      'signature.png',
+      'signature.jpg',
+      'signature.jpeg',
+    ],
+    remoteUrls: [
+      'https://media.radharanistudio.in/images/signature%20-%20Edited.png',
+      'https://radharanistudio.in/images/signature%20-%20Edited.png',
+      'https://media.radharanistudio.in/images/signature.png',
+      'https://radharanistudio.in/images/signature.png',
+    ],
+    fallbackUrl:
+      'https://media.radharanistudio.in/images/signature%20-%20Edited.png',
+  },
+};
+
+const emailAssetCache = new Map();
+
 function escapeHtml(value) {
   return String(value ?? '').replace(
     /[&<>"']/g,
@@ -121,6 +154,23 @@ function formatVenue(booking) {
   );
 }
 
+function detectImageType(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+  if (buf.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') {
+    return { contentType: 'image/png', ext: 'png' };
+  }
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { contentType: 'image/jpeg', ext: 'jpg' };
+  }
+  if (
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return { contentType: 'image/webp', ext: 'webp' };
+  }
+  return null;
+}
+
 function loadLocalImageBuffer(fileNames) {
   const roots = [
     path.resolve(__dirname, '../../frontend/images'),
@@ -139,13 +189,59 @@ function loadLocalImageBuffer(fileNames) {
           entry => entry.toLowerCase() === target.toLowerCase(),
         );
         if (match) {
-          return fs.readFileSync(path.join(root, match));
+          const fullPath = path.join(root, match);
+          const buf = fs.readFileSync(fullPath);
+          const meta = detectImageType(buf);
+          if (meta) return { buffer: buf, ...meta, source: fullPath };
         }
       }
     } catch (_) {
       // Check next candidate directory
     }
   }
+  return null;
+}
+
+async function loadEmailImageAsset(assetKey) {
+  if (emailAssetCache.has(assetKey)) return emailAssetCache.get(assetKey);
+  const cfg = EMAIL_ASSETS[assetKey];
+  if (!cfg) return null;
+
+  const localAsset = loadLocalImageBuffer(cfg.fileNames);
+  if (localAsset) {
+    emailAssetCache.set(assetKey, localAsset);
+    console.log(
+      `[ReceiptEmail] Loaded "${assetKey}" from disk: ${localAsset.source} (${localAsset.contentType})`,
+    );
+    return localAsset;
+  }
+
+  for (const url of cfg.remoteUrls) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      if (!res.ok) continue;
+      const headerType = String(
+        res.headers.get('content-type') || '',
+      ).toLowerCase();
+      if (headerType.includes('text/html')) continue;
+      const buf = Buffer.from(await res.arrayBuffer());
+      const meta = detectImageType(buf);
+      if (meta) {
+        const remoteAsset = { buffer: buf, ...meta, source: url };
+        emailAssetCache.set(assetKey, remoteAsset);
+        console.log(
+          `[ReceiptEmail] Loaded "${assetKey}" from URL: ${url} (${meta.contentType}, ${buf.length} bytes)`,
+        );
+        return remoteAsset;
+      }
+    } catch (_) {
+      // Try next URL
+    }
+  }
+
+  console.warn(
+    `[ReceiptEmail] Could not load "${assetKey}" from disk or remote URLs.`,
+  );
   return null;
 }
 
@@ -211,35 +307,29 @@ async function sendBookingReceiptEmail(booking, options = {}) {
     { filename, content: pdf, contentType: 'application/pdf' },
   ];
 
-  const logoBuf = loadLocalImageBuffer([
-    'favicon-transparent.png',
-    'logo.png',
-    'whatsapp-preview.png',
-  ]);
-  const sigBuf = loadLocalImageBuffer([
-    'signature - Edited.png',
-    'signature-edited.png',
-    'signature.png',
+  const [logoAsset, sigAsset] = await Promise.all([
+    loadEmailImageAsset('logo'),
+    loadEmailImageAsset('signature'),
   ]);
 
-  let logoSrc = 'https://radharanistudio.in/images/favicon-transparent.png';
-  if (logoBuf) {
+  let logoSrc = EMAIL_ASSETS.logo.fallbackUrl;
+  if (logoAsset) {
     attachments.push({
-      filename: 'rrs-logo.png',
-      content: logoBuf,
-      contentType: 'image/png',
+      filename: `rrs-logo.${logoAsset.ext}`,
+      content: logoAsset.buffer,
+      contentType: logoAsset.contentType,
       disposition: 'inline',
       content_id: 'rrs-logo',
     });
     logoSrc = 'cid:rrs-logo';
   }
 
-  let sigSrc = 'https://radharanistudio.in/images/signature%20-%20Edited.png';
-  if (sigBuf) {
+  let sigSrc = EMAIL_ASSETS.signature.fallbackUrl;
+  if (sigAsset) {
     attachments.push({
-      filename: 'rrs-signature.png',
-      content: sigBuf,
-      contentType: 'image/png',
+      filename: `rrs-signature.${sigAsset.ext}`,
+      content: sigAsset.buffer,
+      contentType: sigAsset.contentType,
       disposition: 'inline',
       content_id: 'rrs-signature',
     });
