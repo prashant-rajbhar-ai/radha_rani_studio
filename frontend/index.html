@@ -38,22 +38,73 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:type" content="image/png" />
 
-    <script type="application/ld+json">
+    <script type="application/ld+json" id="studio-schema">
       {
         "@context": "https://schema.org",
-        "@type": "PhotographyBusiness",
+        "@type": ["LocalBusiness", "ProfessionalService"],
         "name": "Radha Rani Studio",
+        "description": "Wedding photography and cinematography studio in Ratanpura, Mau, Uttar Pradesh offering candid photography, pre-wedding shoots, drone coverage, and cinematic wedding films within a 200 km radius.",
         "image": "https://media.radharanistudio.in/images/profile_picture_square.png",
         "logo": "https://media.radharanistudio.in/images/favicon-transparent.png",
-        "url": "https://radharanistudio.in",
+        "url": "https://radharanistudio.in/",
         "telephone": "+91-7458006822",
+        "email": "radharanistudio2026@gmail.com",
+        "priceRange": "₹2,000 - ₹30,000",
         "address": {
           "@type": "PostalAddress",
-          "streetAddress": "Vishukiya, Ratanpura",
+          "streetAddress": "37A, Vishukiya, Itaily Road, Ratanpura",
           "addressLocality": "Mau",
           "postalCode": "221706",
           "addressRegion": "Uttar Pradesh",
           "addressCountry": "IN"
+        },
+        "geo": {
+          "@type": "GeoCoordinates",
+          "latitude": 25.952,
+          "longitude": 83.746
+        },
+        "areaServed": {
+          "@type": "GeoCircle",
+          "geoMidpoint": {
+            "@type": "GeoCoordinates",
+            "latitude": 25.952,
+            "longitude": 83.746
+          },
+          "geoRadius": "200000"
+        },
+        "sameAs": [
+          "https://www.instagram.com/radharanistudio.in",
+          "https://www.facebook.com/share/1A7AUd8YAs/"
+        ],
+        "hasOfferCatalog": {
+          "@type": "OfferCatalog",
+          "name": "Wedding Photography & Videography Packages",
+          "itemListElement": [
+            {
+              "@type": "Offer",
+              "name": "Small Events Package",
+              "price": "2000",
+              "priceCurrency": "INR"
+            },
+            {
+              "@type": "Offer",
+              "name": "Basic Package",
+              "price": "10000",
+              "priceCurrency": "INR"
+            },
+            {
+              "@type": "Offer",
+              "name": "Standard Package",
+              "price": "25000",
+              "priceCurrency": "INR"
+            },
+            {
+              "@type": "Offer",
+              "name": "Premium Package",
+              "price": "30000",
+              "priceCurrency": "INR"
+            }
+          ]
         }
       }
     </script>
@@ -965,24 +1016,10 @@
 
           <picture>
             <img
-              src="${esc(signatureUrl)}"
-              alt="Authorized Signature"
-              class="receipt-signature-img"
-              onerror="
-                if (!this.dataset.r2) {
-                  this.dataset.r2 = '1';
-                  this.src =
-                    'https://media.radharanistudio.in/images/signature%20-%20Edited.png';
-                } else {
-                  this.style.display = 'none';
-                }
-              "
-            />
-            <!-- <img
               class="overlap-image signature"
-              src="https://media.radharanistudio.in/images/signature - Edited.png"
-              alt="Image of signature of the owner"
-          />-->
+              src="https://media.radharanistudio.in/images/signature%20-%20Edited.png"
+              alt="Prashant signature - Radha Rani Studio"
+            />
           </picture>
         </div>
       </div>

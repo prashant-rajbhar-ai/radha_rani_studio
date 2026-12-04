@@ -418,6 +418,30 @@ function buildFeedbackSlideMarkup(item, index) {
   `;
 }
 
+function updateSchemaRatings(feedbackList) {
+  const schemaEl = document.getElementById("studio-schema");
+  if (!schemaEl || !Array.isArray(feedbackList) || !feedbackList.length) return;
+
+  try {
+    const schema = JSON.parse(schemaEl.textContent);
+    const ratings = feedbackList.map((item) =>
+      Math.min(5, Math.max(1, Number(item.rating) || 5)),
+    );
+    const avg = ratings.reduce((sum, val) => sum + val, 0) / ratings.length;
+
+    schema.aggregateRating = {
+      "@type": "AggregateRating",
+      ratingValue: avg.toFixed(1),
+      reviewCount: String(ratings.length),
+      bestRating: "5",
+      worstRating: "1",
+    };
+    schemaEl.textContent = JSON.stringify(schema);
+  } catch (err) {
+    console.warn("Could not update schema ratings:", err);
+  }
+}
+
 async function initDynamicFeedbackSection() {
   const track = document.querySelector(".feedbacks-track");
   const dots = document.querySelector(".feedbacks .dots");
@@ -433,6 +457,7 @@ async function initDynamicFeedbackSection() {
       track.innerHTML = list
         .map((item, index) => buildFeedbackSlideMarkup(item, index))
         .join("");
+      updateSchemaRatings(list);
     }
   } catch (err) {
     console.warn("Falling back to default feedback slides:", err);
