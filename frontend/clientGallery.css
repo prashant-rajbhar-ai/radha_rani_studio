@@ -514,3 +514,166 @@
   border-radius: 5px;
 }
 
+
+/* =========================================================
+   Mobile layout
+   Keeps the existing desktop design unchanged.
+   The header follows the Guest Gallery layout: brand and
+   Back to Home on the first row, client controls below.
+   ========================================================= */
+
+@media (max-width: 640px) {
+  .gallery-topbar-inner {
+    width: 92%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand back"
+      "client logout";
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 8px;
+    padding: 10px 0;
+  }
+
+  /* Let the existing header controls participate in the grid. */
+  .gallery-topbar-actions {
+    display: contents;
+  }
+
+  .gallery-brand {
+    grid-area: brand;
+    min-width: 0;
+    white-space: nowrap;
+    font-size: clamp(1rem, 3.8vw, 1.2rem);
+  }
+
+  #gallery-client-badge {
+    grid-area: client;
+    justify-self: start;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 5px 10px;
+    font-size: 0.72rem;
+  }
+
+  #gallery-logout-btn {
+    grid-area: logout;
+    justify-self: end;
+    white-space: nowrap;
+    padding: 7px 10px;
+    font-size: 0.72rem;
+  }
+
+  .gallery-back-btn {
+    grid-area: back;
+    justify-self: end;
+    width: auto;
+    white-space: nowrap;
+    gap: 5px;
+    padding: 7px 10px;
+    font-size: 0.72rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .gallery-page-container {
+    width: 92%;
+    margin: 30px auto 64px;
+  }
+
+  .gallery-hero-header {
+    margin-bottom: 24px;
+  }
+
+  .gallery-eyebrow {
+    font-size: 0.68rem;
+    letter-spacing: 1.2px;
+  }
+
+  .gallery-hero-header h1 {
+    font-size: clamp(1.35rem, 5vw, 1.8rem);
+    line-height: 1.2;
+  }
+
+  .gallery-subtitle {
+    font-size: 0.9rem;
+    line-height: 1.5;
+  }
+
+  .gallery-lookup-card {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 22px 16px;
+  }
+
+  .gallery-controls {
+    box-sizing: border-box;
+    padding: 18px 14px;
+    margin-bottom: 20px;
+  }
+
+  .gallery-meta-bar {
+    gap: 10px;
+  }
+
+  .gallery-meta-bar h2 {
+    font-size: 1.25rem;
+  }
+
+  .gallery-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .gallery-album-switcher,
+  .gallery-filter-tabs {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .filter-tab {
+    flex: 1 1 auto;
+    padding: 7px 10px;
+  }
+
+  .gallery-media-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 14px;
+  }
+
+  .media-card-footer {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+}
+
+@media (max-width: 360px) {
+  .gallery-topbar-inner {
+    width: 94%;
+    column-gap: 8px;
+  }
+
+  .gallery-brand {
+    font-size: 0.95rem;
+  }
+
+  .gallery-back-btn {
+    padding: 6px 8px;
+    font-size: 0.66rem;
+  }
+
+  #gallery-client-badge {
+    font-size: 0.66rem;
+  }
+
+  #gallery-logout-btn {
+    padding: 6px 8px;
+    font-size: 0.68rem;
+  }
+}

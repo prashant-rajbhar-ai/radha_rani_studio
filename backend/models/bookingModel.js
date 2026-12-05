@@ -204,6 +204,7 @@ const bookingSchema = new mongoose.Schema(
     },
   },
   { timestamps: true },
+  
 );
 
 // Sparse unique index on primary eventDateKey for legacy compatibility
