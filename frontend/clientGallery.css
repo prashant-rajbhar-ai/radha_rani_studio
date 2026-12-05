@@ -463,6 +463,28 @@
   right: 18px;
 }
 
+.gallery-login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gallery-login-form input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 2px solid var(--text-dark);
+  border-radius: 5px;
+  font: 400 0.95rem var(--body-font);
+  box-sizing: border-box;
+}
+
+.gallery-login-form button {
+  width: 100%;
+  background-color: var(--text-dark);
+  color: var(--bg-white);
+  border-radius: 5px;
+}
+
 @media only screen and (max-width: 840px) {
   .gallery-topbar-inner,
   .gallery-page-container {

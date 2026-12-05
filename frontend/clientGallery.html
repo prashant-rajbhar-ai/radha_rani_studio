@@ -26,6 +26,13 @@
             id="gallery-client-badge"
             class="gallery-client-badge hidden"
           ></span>
+          <button
+            type="button"
+            id="gallery-logout-btn"
+            class="album-pill hidden"
+          >
+            Sign Out
+          </button>
           <a href="index.html" class="brown-button gallery-back-btn">
             <i class="fa-solid fa-arrow-left"></i> Back to Home
           </a>
@@ -44,17 +51,30 @@
       </section>
 
       <!-- Shown if no active session email is detected or client wants to look up another email -->
-      <section id="gallery-lookup-card" class="gallery-lookup-card hidden">
-        <h3>Access Your Gallery</h3>
-        <p>Enter the registered email address used for your booking.</p>
-        <form id="gallery-lookup-form" class="gallery-lookup-form">
+      <!-- Client Email & Password Verification Card -->
+      <section id="gallery-lookup-card" class="gallery-lookup-card">
+        <h3>Client Sign In</h3>
+        <p>
+          Sign in with your registered email and password to view your gallery.
+        </p>
+        <form id="gallery-lookup-form" class="gallery-login-form">
           <input
             type="email"
             id="gallery-lookup-email"
             placeholder="you@example.com"
+            autocomplete="email"
             required
           />
-          <button type="submit" class="brown-button">Load My Gallery</button>
+          <input
+            type="password"
+            id="gallery-lookup-password"
+            placeholder="Enter your password"
+            autocomplete="current-password"
+            required
+          />
+          <button type="submit" class="brown-button">
+            Verify &amp; Open Gallery
+          </button>
         </form>
       </section>
 

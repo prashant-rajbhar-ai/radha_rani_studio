@@ -1,5 +1,8 @@
-const GALLERIES_API_URL =
-  "https://radha-rani-studio.onrender.com/api/v1/galleries/client";
+const API_BASE = "https://radha-rani-studio.onrender.com/api/v1";
+const LOGIN_API_URL = `${API_BASE}/users/login`;
+const GALLERIES_API_URL = `${API_BASE}/galleries/client`;
+const TOKEN_STORAGE_KEY = "radhaRaniClientToken";
+const USER_STORAGE_KEY = "radhaRaniClientUser";
 
 let allGalleries = [];
 let activeGalleryIndex = 0;
@@ -10,10 +13,12 @@ let lightboxIndex = 0;
 const lookupCard = document.getElementById("gallery-lookup-card");
 const lookupForm = document.getElementById("gallery-lookup-form");
 const lookupEmailInput = document.getElementById("gallery-lookup-email");
+const lookupPasswordInput = document.getElementById("gallery-lookup-password");
 const statusBanner = document.getElementById("gallery-status-banner");
 const controlsSection = document.getElementById("gallery-controls");
 const mediaGrid = document.getElementById("gallery-media-grid");
 const clientBadge = document.getElementById("gallery-client-badge");
+const logoutBtn = document.getElementById("gallery-logout-btn");
 
 function showStatus(message, type = "info") {
   statusBanner.textContent = message;
@@ -25,27 +30,51 @@ function clearStatus() {
   statusBanner.className = "booking-feedback";
 }
 
-function detectSignedInClientEmail() {
-  const params = new URLSearchParams(window.location.search);
-  const queryEmail = params.get("email");
-  if (queryEmail) return queryEmail.trim().toLowerCase();
-
-  const storageKeys = ["user", "currentUser", "clientUser", "radhaRaniUser"];
-  for (const store of [localStorage, sessionStorage]) {
-    for (const key of storageKeys) {
-      const raw = store.getItem(key);
-      if (!raw) continue;
-      try {
-        const parsed = JSON.parse(raw);
-        const email =
-          parsed?.email || parsed?.user?.email || parsed?.data?.user?.email;
-        if (email) return String(email).trim().toLowerCase();
-      } catch (_) {
-        if (raw.includes("@")) return raw.trim().toLowerCase();
-      }
-    }
+function getStoredToken() {
+  for (const key of [TOKEN_STORAGE_KEY, "token", "jwt", "authToken"]) {
+    const val = localStorage.getItem(key) || sessionStorage.getItem(key) || "";
+    if (val) return val.replace(/^Bearer\s+/i, "").trim();
   }
   return "";
+}
+
+function getStoredUser() {
+  for (const key of [USER_STORAGE_KEY, "user", "currentUser", "clientUser"]) {
+    const raw = localStorage.getItem(key) || sessionStorage.getItem(key);
+    if (!raw) continue;
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed?.data?.user || parsed?.user || parsed;
+    } catch (_) {
+      // ignore non-JSON
+    }
+  }
+  return null;
+}
+
+function saveSession(token, user) {
+  if (token) {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  }
+  if (user) {
+    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+  }
+}
+
+function clearSession() {
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
+  localStorage.removeItem(USER_STORAGE_KEY);
+  sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+  sessionStorage.removeItem(USER_STORAGE_KEY);
+  allGalleries = [];
+  visibleItems = [];
+  controlsSection.classList.add("hidden");
+  mediaGrid.innerHTML = "";
+  clientBadge.textContent = "";
+  clientBadge.classList.add("hidden");
+  logoutBtn.classList.add("hidden");
+  lookupCard.classList.remove("hidden");
+  clearStatus();
 }
 
 function formatExpiryInfo(expiresAt, retentionMonths) {
@@ -159,41 +188,77 @@ function renderActiveGallery() {
   });
 }
 
-async function loadGalleriesForEmail(email) {
-  if (!email) {
-    lookupCard.classList.remove("hidden");
+async function loadGalleriesWithAuth(token, fallbackEmail = "") {
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const query = fallbackEmail
+    ? `?email=${encodeURIComponent(fallbackEmail)}`
+    : "";
+
+  const res = await fetch(`${GALLERIES_API_URL}${query}`, {
+    headers,
+    credentials: "include",
+  });
+  const payload = await res.json().catch(() => ({}));
+
+  if (res.status === 401) {
+    clearSession();
+    throw new Error("Session expired or invalid. Please sign in again.");
+  }
+  if (!res.ok) {
+    throw new Error(payload.message || "Could not load your gallery.");
+  }
+
+  allGalleries = payload?.data?.galleries || [];
+  logoutBtn.classList.remove("hidden");
+
+  if (allGalleries.length === 0) {
+    controlsSection.classList.add("hidden");
+    mediaGrid.innerHTML = "";
+    lookupCard.classList.add("hidden");
+    showStatus(
+      "No active gallery was found for your account, or its cloud retention window has ended.",
+      "info",
+    );
     return;
   }
 
-  clientBadge.textContent = email;
-  clientBadge.classList.remove("hidden");
-  lookupEmailInput.value = email;
-  showStatus("Loading your cloud gallery...", "info");
+  lookupCard.classList.add("hidden");
+  activeGalleryIndex = 0;
+  renderActiveGallery();
+}
+
+async function handleLoginSubmit(e) {
+  e.preventDefault();
+  const email = lookupEmailInput.value.trim().toLowerCase();
+  const password = lookupPasswordInput.value;
+
+  if (!email || !password) return;
+  showStatus("Verifying your email and password...", "info");
 
   try {
-    const res = await fetch(
-      `${GALLERIES_API_URL}?email=${encodeURIComponent(email)}`,
-    );
+    const res = await fetch(LOGIN_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ email, password }),
+    });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(payload.message || "Could not load your gallery.");
+      throw new Error(payload.message || "Invalid email or password.");
     }
 
-    allGalleries = payload?.data?.galleries || [];
-    if (allGalleries.length === 0) {
-      controlsSection.classList.add("hidden");
-      mediaGrid.innerHTML = "";
-      lookupCard.classList.remove("hidden");
-      showStatus(
-        "No active gallery was found for this email, or its 3-to-6-month retention period has ended.",
-        "info",
-      );
-      return;
-    }
+    const token =
+      payload?.token || payload?.data?.token || payload?.accessToken || "";
+    const user = payload?.data?.user || payload?.user || { email };
+    saveSession(token, user);
 
-    lookupCard.classList.add("hidden");
-    activeGalleryIndex = 0;
-    renderActiveGallery();
+    clientBadge.textContent = user.email || email;
+    clientBadge.classList.remove("hidden");
+    lookupPasswordInput.value = "";
+
+    await loadGalleriesWithAuth(token, user.email || email);
   } catch (err) {
     lookupCard.classList.remove("hidden");
     showStatus(err.message, "error");
@@ -254,7 +319,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowRight") document.getElementById("lightbox-next").click();
 });
 
-/* Filter Tabs & Lookup Submit */
+/* Filter Tabs, Login & Logout */
 document.querySelectorAll(".filter-tab").forEach((tab) => {
   tab.addEventListener("click", () => {
     document
@@ -266,10 +331,35 @@ document.querySelectorAll(".filter-tab").forEach((tab) => {
   });
 });
 
-lookupForm.addEventListener("submit", (e) => {
-  e.preventDefault();
-  loadGalleriesForEmail(lookupEmailInput.value.trim().toLowerCase());
-});
+lookupForm.addEventListener("submit", handleLoginSubmit);
+logoutBtn.addEventListener("click", clearSession);
 
 /* Boot */
-loadGalleriesForEmail(detectSignedInClientEmail());
+(async function bootClientGallery() {
+  const token = getStoredToken();
+  const user = getStoredUser();
+  const queryEmail = new URLSearchParams(window.location.search).get("email");
+  const email = (user?.email || queryEmail || "").trim().toLowerCase();
+
+  if (email) {
+    lookupEmailInput.value = email;
+  }
+
+  if (!token) {
+    lookupCard.classList.remove("hidden");
+    return;
+  }
+
+  if (email) {
+    clientBadge.textContent = email;
+    clientBadge.classList.remove("hidden");
+  }
+
+  showStatus("Verifying session and loading your cloud gallery...", "info");
+  try {
+    await loadGalleriesWithAuth(token, email);
+  } catch (err) {
+    lookupCard.classList.remove("hidden");
+    showStatus(err.message, "error");
+  }
+})();

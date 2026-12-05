@@ -210,23 +210,31 @@ router.get('/guest/:code', async (req, res) => {
   }
 });
 
-// 2. Client-only gallery endpoint (photos + videos + reels for client's chosen retention period)
-router.get('/client', async (req, res) => {
+// 2. Client-only gallery endpoint (verified client session -> photos + videos + reels)
+router.get('/client', protect, async (req, res) => {
   try {
-    const email = String(req.query.email || '')
+    const email = String(req.user?.email || req.query.email || '')
       .trim()
       .toLowerCase();
     if (!email) {
-      return res
-        .status(400)
-        .json({ status: 'fail', message: 'Email is required.' });
+      return res.status(400).json({
+        status: 'fail',
+        message: 'Authenticated client email is required.',
+      });
     }
 
     const escapedEmail = email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const bookings = await Booking.find({
-      'clientDetails.email': new RegExp(`^${escapedEmail}$`, 'i'),
+    const emailRegex = new RegExp(`^${escapedEmail}$`, 'i');
+
+    const filter = {
       paymentStatus: { $in: ['partially_paid', 'paid'] },
-    })
+      $or: [
+        { 'clientDetails.email': emailRegex },
+        ...(req.user?._id ? [{ user: req.user._id }] : []),
+      ],
+    };
+
+    const bookings = await Booking.find(filter)
       .populate('package', 'name')
       .sort({ eventDate: -1 });
 
@@ -250,7 +258,7 @@ router.get('/client', async (req, res) => {
         bookingId: String(booking._id),
         folderPrefix: basePrefix,
         title: booking.package?.name || 'Wedding Gallery',
-        clientName: booking.clientDetails?.name || '',
+        clientName: booking.clientDetails?.name || req.user?.name || '',
         guestAccessCode: booking.guestAccessCode || '',
         guestAccessApproved: Boolean(booking.guestAccessApproved),
         guestAccessDays: booking.guestAccessDays || 15,
@@ -396,12 +404,10 @@ router.patch(
       });
     } catch (err) {
       console.error('Error updating gallery settings:', err);
-      return res
-        .status(500)
-        .json({
-          status: 'error',
-          message: 'Could not update gallery settings.',
-        });
+      return res.status(500).json({
+        status: 'error',
+        message: 'Could not update gallery settings.',
+      });
     }
   },
 );
