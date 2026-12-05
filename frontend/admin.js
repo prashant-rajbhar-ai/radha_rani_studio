@@ -1505,44 +1505,65 @@
       const guestBtn = document.createElement("button");
       guestBtn.type = "button";
       guestBtn.className = "table-action-btn";
+
       guestBtn.textContent = booking.guestAccessApproved
-        ? `Copy Guest QR (${booking.guestAccessDays || 15}d)`
-        : "Enable Guest Photos (15d)";
+        ? "Download Guest QR"
+        : "Start Guest Sharing";
+
       guestBtn.addEventListener("click", async () => {
         guestBtn.disabled = true;
+        guestBtn.textContent = "Preparing QR...";
+
         try {
-          const days = booking.guestAccessDays || 15;
           const result = await api(
             `/galleries/admin/${encodeURIComponent(booking._id)}/guest-access`,
             {
               method: "PATCH",
               body: JSON.stringify({
                 approved: true,
-                days,
-                publishGallery: true,
+                days: 15,
+
+                // Publish only once; do not reset client cloud retention.
+                publishGallery: !booking.galleryPublishedAt,
               }),
             },
           );
+
           const guestUrl = result.data?.guestUrl || "";
-          if (guestUrl && navigator.clipboard?.writeText) {
+
+          if (!guestUrl) {
+            throw new Error("Guest gallery URL was not returned.");
+          }
+
+          // Copy the guest gallery link.
+          if (navigator.clipboard?.writeText) {
             await navigator.clipboard.writeText(guestUrl).catch(() => {});
           }
-          setFeedback(
-            `Guest photos active (${days} days). QR link copied: ${guestUrl}`,
+
+          // Generate and download the wedding-specific QR.
+          await window.downloadGuestQrPng(
+            guestUrl,
+            booking.clientDetails?.name || "Wedding",
           );
+
+          const expiry = result.data?.guestAccessExpiresAt;
+
+          setFeedback(
+            `Guest gallery activated. QR downloaded. Access expires on ${date(expiry)}. Link: ${guestUrl}`,
+          );
+
           await loadBookings();
         } catch (err) {
           setFeedback(err.message);
         } finally {
           guestBtn.disabled = false;
+          guestBtn.textContent = booking.guestAccessApproved
+            ? "Download Guest QR"
+            : "Start Guest Sharing";
         }
       });
-      actionStack.append(guestBtn);
 
-      if (actionStack.childElementCount) actionCell.append(actionStack);
-      else actionCell.textContent = paymentStatus === "paid" ? "Complete" : "—";
-      row.append(actionCell);
-      tbody.append(row);
+      actionStack.append(guestBtn);
     });
   }
 
