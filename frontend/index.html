@@ -2213,58 +2213,67 @@
             </div>
             <p class="travel-explanation hidden" id="travel-explanation"></p>
           </div>
-          <fieldset class="payment-choice-panel">
-            <legend>Choose online gallery storage duration</legend>
+  
+          
+          <fieldset id="cloud-plan-section" class="payment-choice-panel hidden">
+            <legend>
+              Cloud Gallery &amp; QR Card Option (Standard &amp; Premium)
+            </legend>
             <label class="payment-choice-option">
-              <input
-                type="radio"
-                name="cloudRetentionDays"
-                value="90"
-                checked
-              />
+              <input type="radio" name="cloudPlan" value="none" />
               <span>
-                <strong>3 Months (90 Days) — Free Included</strong>
+                <strong>No Cloud Service (Opt Out) — ₹0</strong>
                 <small
-                  >Photos, videos &amp; reels stay online for 90 days (pen drive
-                  still included).</small
+                  >Offline delivery only; no cloud gallery, guest QR, or printed
+                  QR cards.</small
                 >
               </span>
             </label>
             <label class="payment-choice-option">
-              <input type="radio" name="cloudRetentionDays" value="180" />
+              <input type="radio" name="cloudPlan" value="7d" checked />
               <span>
-                <strong>6 Months (180 Days) — Extended Cloud Archive</strong>
+                <strong>7-Day Free Client Preview — ₹0</strong>
                 <small
-                  >Keep your full wedding gallery online for 180 days.</small
+                  >Client-only online preview for 7 days (no guest QR link or
+                  printed cards).</small
                 >
               </span>
             </label>
-          </fieldset>
-          <fieldset class="payment-choice-panel">
-            <legend>Choose your payment option</legend>
             <label class="payment-choice-option">
-              <input
-                type="radio"
-                name="paymentChoice"
-                value="advance"
-                checked
-              />
-              <span
-                ><strong>Pay 10% booking advance</strong
-                ><small id="payment-choice-advance-note"
-                  >Pay 10% now and the remaining 90% later.</small
-                ></span
-              >
+              <input type="radio" name="cloudPlan" value="90d" />
+              <span>
+                <strong
+                  >3 Months (90 Days) Cloud + 100 QR Cards — +₹1,499</strong
+                >
+                <small
+                  >90-day client gallery + 15-day guest QR photo access + 100
+                  printed QR cards.</small
+                >
+              </span>
             </label>
             <label class="payment-choice-option">
-              <input type="radio" name="paymentChoice" value="full" />
-              <span
-                ><strong>Pay full booking amount</strong
-                ><small id="payment-choice-full-note"
-                  >Pay 100% now. No balance will remain after successful
-                  verification.</small
-                ></span
-              >
+              <input type="radio" name="cloudPlan" value="180d" />
+              <span>
+                <strong
+                  >6 Months (180 Days) Cloud + 100 QR Cards — +₹1,999</strong
+                >
+                <small
+                  >180-day client gallery + 15-day guest QR photo access + 100
+                  printed QR cards.</small
+                >
+              </span>
+            </label>
+            <label class="payment-choice-option">
+              <input type="radio" name="cloudPlan" value="365d" />
+              <span>
+                <strong
+                  >12 Months (365 Days) Cloud + 100 QR Cards — +₹2,999</strong
+                >
+                <small
+                  >365-day client archive + 15-day guest QR photo access + 100
+                  printed QR cards.</small
+                >
+              </span>
             </label>
           </fieldset>
           <div class="advance-policy-check">

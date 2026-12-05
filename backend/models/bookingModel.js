@@ -102,6 +102,20 @@ const bookingSchema = new mongoose.Schema(
     extraDaysCharge: { type: Number, min: 0, default: 0 },
     travelCharge: { type: Number, min: 0, default: 0 },
     travelDistanceKm: { type: Number, min: 0, default: null },
+    cloudPlan: {
+      type: String,
+      enum: ['none', '7d', '90d', '180d', '365d'],
+      default: '7d',
+    },
+    cloudServiceEnabled: {
+      type: Boolean,
+      default: true,
+    },
+    cloudAddonCharge: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
     advancePercentage: { type: Number, default: 10, min: 1, max: 100 },
     // advanceAmount always represents the standard 20% booking advance.
     advanceAmount: { type: Number, min: 0 },
@@ -167,8 +181,8 @@ const bookingSchema = new mongoose.Schema(
     },
     cloudRetentionDays: {
       type: Number,
-      enum: [30, 90, 180, 365],
-      default: 90,
+      enum: [0, 7, 90, 180, 365],
+      default: 7,
     },
     galleryFolderPrefix: {
       type: String,
@@ -196,7 +210,7 @@ const bookingSchema = new mongoose.Schema(
     },
     guestAccessDays: {
       type: Number,
-      default: 15,
+      default: 0,
     },
     guestAccessExpiresAt: {
       type: Date,
@@ -204,7 +218,6 @@ const bookingSchema = new mongoose.Schema(
     },
   },
   { timestamps: true },
-  
 );
 
 // Sparse unique index on primary eventDateKey for legacy compatibility

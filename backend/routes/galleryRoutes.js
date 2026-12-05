@@ -28,6 +28,17 @@ const BUCKET =
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.avif']);
 const VIDEO_EXTS = new Set(['.mp4', '.mov', '.webm', '.mkv', '.m4v']);
 const ALLOWED_ALBUMS = new Set(['photos', 'videos', 'reels']);
+const ALLOWED_RETENTION_DAYS = new Set([0, 7, 90, 180, 365]);
+
+function isCloudEligibleBooking(booking) {
+  if (booking.cloudServiceEnabled === false) return false;
+  if (Number(booking.cloudRetentionDays) === 0) return false;
+  const pkgName = String(booking.package?.name || '')
+    .trim()
+    .toLowerCase();
+  if (!pkgName) return true;
+  return pkgName.includes('standard') || pkgName.includes('premium');
+}
 
 function getBookingGalleryPrefix(booking) {
   if (
@@ -51,13 +62,17 @@ function getEffectiveCloudExpiry(booking) {
   if (booking.cloudExpiresAt) {
     return new Date(booking.cloudExpiresAt);
   }
-  const days = Number(booking.cloudRetentionDays || 90);
+  const rawDays =
+    booking.cloudRetentionDays !== undefined &&
+    booking.cloudRetentionDays !== null
+      ? Number(booking.cloudRetentionDays)
+      : 7;
   const anchor = booking.galleryPublishedAt
     ? new Date(booking.galleryPublishedAt)
     : booking.eventDate
       ? new Date(booking.eventDate)
       : new Date(booking.createdAt || Date.now());
-  return new Date(anchor.getTime() + days * 24 * 60 * 60 * 1000);
+  return new Date(anchor.getTime() + rawDays * 24 * 60 * 60 * 1000);
 }
 
 async function listSignedAlbum(prefix, albumName, expiresIn = 3600) {
@@ -99,7 +114,7 @@ async function listSignedAlbum(prefix, albumName, expiresIn = 3600) {
         key: obj.Key,
         fileName,
         mediaType,
-        album: albumName, // "photos" | "videos" | "reels"
+        album: albumName,
         sizeBytes: obj.Size || 0,
         previewUrl,
         downloadUrl,
@@ -136,7 +151,6 @@ async function deletePrefixFromR2(prefix) {
   } while (continuationToken);
 }
 
-// 1. Guest photo-only endpoint (after client approval, for 15-30 days)
 router.get('/guest/:code', async (req, res) => {
   try {
     const code = String(req.params.code || '')
@@ -158,7 +172,7 @@ router.get('/guest/:code', async (req, res) => {
         .json({ status: 'fail', message: 'Invalid gallery code.' });
     }
 
-    if (!booking.guestAccessApproved) {
+    if (!isCloudEligibleBooking(booking) || !booking.guestAccessApproved) {
       return res.status(403).json({
         status: 'fail',
         reason: 'not_approved',
@@ -210,7 +224,6 @@ router.get('/guest/:code', async (req, res) => {
   }
 });
 
-// 2. Client-only gallery endpoint (verified client session -> photos + videos + reels)
 router.get('/client', protect, async (req, res) => {
   try {
     const email = String(req.user?.email || req.query.email || '')
@@ -241,8 +254,17 @@ router.get('/client', protect, async (req, res) => {
     const galleries = [];
 
     for (const booking of bookings) {
-      const retentionDays = Number(booking.cloudRetentionDays || 90);
-      const retentionMonths = Math.max(1, Math.round(retentionDays / 30));
+      if (!isCloudEligibleBooking(booking)) continue;
+
+      const retentionDays =
+        booking.cloudRetentionDays !== undefined &&
+        booking.cloudRetentionDays !== null
+          ? Number(booking.cloudRetentionDays)
+          : 7;
+      if (retentionDays <= 0) continue;
+
+      const retentionMonths =
+        retentionDays >= 30 ? Math.max(1, Math.round(retentionDays / 30)) : 0;
       const expiresAt = getEffectiveCloudExpiry(booking);
 
       if (Date.now() > expiresAt.getTime()) continue;
@@ -261,7 +283,7 @@ router.get('/client', protect, async (req, res) => {
         clientName: booking.clientDetails?.name || req.user?.name || '',
         guestAccessCode: booking.guestAccessCode || '',
         guestAccessApproved: Boolean(booking.guestAccessApproved),
-        guestAccessDays: booking.guestAccessDays || 15,
+        guestAccessDays: booking.guestAccessDays || 0,
         guestAccessExpiresAt: booking.guestAccessExpiresAt || null,
         retentionDays,
         retentionMonths,
@@ -279,7 +301,6 @@ router.get('/client', protect, async (req, res) => {
   }
 });
 
-// 3. Admin presigned upload URL into photos/, videos/, or reels/
 router.post(
   '/admin/:bookingId/upload-url',
   protect,
@@ -291,6 +312,14 @@ router.post(
         return res
           .status(404)
           .json({ status: 'fail', message: 'Booking not found.' });
+      }
+
+      if (!isCloudEligibleBooking(booking)) {
+        return res.status(400).json({
+          status: 'fail',
+          message:
+            'Cloud gallery uploads are only available for Standard and Premium bookings with cloud enabled.',
+        });
       }
 
       const album = ALLOWED_ALBUMS.has(
@@ -335,7 +364,6 @@ router.post(
   },
 );
 
-// 4. Admin endpoint: publish gallery with client's retention days & toggle 15/30-day guest access
 router.patch(
   '/admin/:bookingId/guest-access',
   protect,
@@ -349,31 +377,57 @@ router.patch(
           .json({ status: 'fail', message: 'Booking not found.' });
       }
 
+      if (!isCloudEligibleBooking(booking)) {
+        return res.status(400).json({
+          status: 'fail',
+          message:
+            'Cloud gallery settings are only available for Standard and Premium bookings with cloud enabled.',
+        });
+      }
+
       if (typeof req.body.folderPrefix === 'string') {
         booking.galleryFolderPrefix = req.body.folderPrefix.trim();
       }
 
       if (req.body.cloudRetentionDays !== undefined) {
         const chosenDays = Number(req.body.cloudRetentionDays);
-        if ([30, 90, 180, 365].includes(chosenDays)) {
+        if (ALLOWED_RETENTION_DAYS.has(chosenDays)) {
           booking.cloudRetentionDays = chosenDays;
+          booking.cloudServiceEnabled = chosenDays > 0;
+          if (chosenDays === 0 || chosenDays === 7) {
+            booking.guestAccessApproved = false;
+            booking.guestAccessDays = 0;
+            booking.guestAccessExpiresAt = null;
+          }
         }
       }
 
-      if (req.body.publishGallery) {
+      const effectiveDays =
+        booking.cloudRetentionDays !== undefined &&
+        booking.cloudRetentionDays !== null
+          ? Number(booking.cloudRetentionDays)
+          : 7;
+
+      if (req.body.publishGallery && effectiveDays > 0) {
         const now = new Date();
         booking.galleryPublishedAt = now;
         booking.cloudExpiresAt = new Date(
-          now.getTime() +
-            Number(booking.cloudRetentionDays || 90) * 24 * 60 * 60 * 1000,
+          now.getTime() + effectiveDays * 24 * 60 * 60 * 1000,
         );
       }
 
       if (req.body.approved !== undefined) {
         const approved = Boolean(req.body.approved);
-        const days = Number(req.body.days) === 30 ? 30 : 15;
+        if (approved && effectiveDays < 90) {
+          return res.status(400).json({
+            status: 'fail',
+            message:
+              'Guest QR access is only available on 3-month (90d), 6-month (180d), or 12-month (365d) cloud plans.',
+          });
+        }
 
-        if (!booking.guestAccessCode) {
+        const days = approved ? 15 : 0;
+        if (approved && !booking.guestAccessCode) {
           booking.guestAccessCode = `RRS${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
         }
 
@@ -391,11 +445,14 @@ router.patch(
         data: {
           bookingId: String(booking._id),
           folderPrefix: getBookingGalleryPrefix(booking),
-          cloudRetentionDays: booking.cloudRetentionDays || 90,
-          cloudExpiresAt: getEffectiveCloudExpiry(booking),
+          cloudPlan: booking.cloudPlan || '7d',
+          cloudServiceEnabled: booking.cloudServiceEnabled !== false,
+          cloudRetentionDays: effectiveDays,
+          cloudExpiresAt:
+            effectiveDays > 0 ? getEffectiveCloudExpiry(booking) : null,
           guestAccessCode: booking.guestAccessCode || '',
           guestAccessApproved: Boolean(booking.guestAccessApproved),
-          guestAccessDays: booking.guestAccessDays || 15,
+          guestAccessDays: booking.guestAccessDays || 0,
           guestAccessExpiresAt: booking.guestAccessExpiresAt || null,
           guestUrl: booking.guestAccessCode
             ? `https://radharanistudio.in/guestGallery.html?code=${booking.guestAccessCode}`
@@ -412,7 +469,6 @@ router.patch(
   },
 );
 
-// 5. Admin cleanup endpoint for expired R2 folders
 router.post(
   '/admin/cleanup-expired',
   protect,

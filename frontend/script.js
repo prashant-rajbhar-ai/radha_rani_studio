@@ -1919,14 +1919,16 @@ function updateTravelBreakdownUI(travelResult = null) {
     return;
   }
 
+  const cloudAddonCharge = Number(
+    getSelectedCloudPlan(activeBookingPackage?.name)?.price || 0,
+  );
   const travelCharge = Number(travelResult.travelCharge || 0);
-  const totalPrice = Number(
+  const baseTotalPrice = Number(
     travelResult.pricing?.totalPrice ?? basePrice + travelCharge,
   );
-  const advanceAmount = Number(
-    travelResult.pricing?.advanceAmount ??
-      Math.round(((totalPrice * advPct) / 100 + Number.EPSILON) * 100) / 100,
-  );
+  const totalPrice = baseTotalPrice + cloudAddonCharge;
+  const advanceAmount =
+    Math.round(((totalPrice * advPct) / 100 + Number.EPSILON) * 100) / 100;
 
   if (travelCostValueEl) {
     travelCostValueEl.textContent =
@@ -2106,6 +2108,40 @@ function scheduleLocationCheck() {
     );
   },
 );
+const CLOUD_PLAN_CONFIG = {
+  none: { days: 0, price: 0, label: "No Cloud Service" },
+  "7d": { days: 7, price: 0, label: "7-Day Free Client Preview" },
+  "90d": { days: 90, price: 1499, label: "3 Months Cloud + 100 QR Cards" },
+  "180d": { days: 180, price: 1999, label: "6 Months Cloud + 100 QR Cards" },
+  "365d": { days: 365, price: 2999, label: "12 Months Cloud + 100 QR Cards" },
+};
+
+function isStandardOrPremiumPackage(packageName) {
+  const normalized = String(packageName || "")
+    .trim()
+    .toLowerCase();
+  return normalized.includes("standard") || normalized.includes("premium");
+}
+
+function getSelectedCloudPlan(packageName = activeBookingPackage?.name) {
+  const section = document.getElementById("cloud-plan-section");
+  const radios = Array.from(
+    document.querySelectorAll('input[name="cloudPlan"]'),
+  );
+
+  if (!isStandardOrPremiumPackage(packageName)) {
+    if (section) section.classList.add("hidden");
+    const noneRadio = radios.find((r) => r.value === "none");
+    if (noneRadio) noneRadio.checked = true;
+    return { plan: "none", ...CLOUD_PLAN_CONFIG.none };
+  }
+
+  if (section) section.classList.remove("hidden");
+  const checked = radios.find((r) => r.checked);
+  const planKey =
+    checked && CLOUD_PLAN_CONFIG[checked.value] ? checked.value : "7d";
+  return { plan: planKey, ...CLOUD_PLAN_CONFIG[planKey] };
+}
 
 function collectEventLocation(selectedPackage = null) {
   if (!eventLocationOverlay || !eventLocationForm) return Promise.resolve(null);
@@ -2114,7 +2150,15 @@ function collectEventLocation(selectedPackage = null) {
   clearTimeout(locationCheckDebounceTimer);
   locationCheckSequence += 1;
 
-  eventLocationForm.reset();
+  const initialCloud = getSelectedCloudPlan(selectedPackage?.name);
+  document.querySelectorAll('input[name="cloudPlan"]').forEach((radio) => {
+    radio.onchange = () => {
+      getSelectedCloudPlan(selectedPackage?.name);
+      updateTravelBreakdownUI(activeLocationCheck);
+    };
+  });
+  void initialCloud;
+
   if (eventLocationFeedback) eventLocationFeedback.textContent = "";
   setTravelStatusUI(
     "",
@@ -2155,9 +2199,11 @@ eventLocationForm?.addEventListener("submit", async (event) => {
   if (!eventLocationForm.reportValidity()) return;
 
   const formData = new FormData(eventLocationForm);
+  const selectedCloud = getSelectedCloudPlan(activeBookingPackage?.name);
   const eventLocation = {
     country: "India",
-    cloudRetentionDays: Number(formData.get("cloudRetentionDays") || 90),
+    cloudPlan: selectedCloud.plan,
+    cloudRetentionDays: selectedCloud.days,
     paymentChoice: String(formData.get("paymentChoice") || "advance"),
     advancePolicyAccepted: formData.get("advancePolicyAccepted") === "on",
     venueName: String(formData.get("venueName") || "").trim(),
@@ -2167,9 +2213,6 @@ eventLocationForm?.addEventListener("submit", async (event) => {
     state: String(formData.get("state") || "").trim(),
     pinCode: String(formData.get("pinCode") || "").trim(),
     landmark: String(formData.get("landmark") || "").trim(),
-    country: "India",
-    paymentChoice: String(formData.get("paymentChoice") || "advance"),
-    advancePolicyAccepted: formData.get("advancePolicyAccepted") === "on",
   };
 
   if (!/^[1-9][0-9]{5}$/.test(eventLocation.pinCode)) {
@@ -2918,17 +2961,17 @@ bookingBtns.forEach((btn) => {
     setBookingButtonBusy(btn, false);
 
     const eventLocationWithPolicy = await collectEventLocation(selectedPackage);
+
     if (!eventLocationWithPolicy) return;
+
     const {
       advancePolicyAccepted,
       paymentChoice,
+      cloudPlan,
       cloudRetentionDays,
       ...eventLocation
     } = eventLocationWithPolicy;
-
     setBookingButtonBusy(btn, true);
-    setBookingFeedback("Preparing your booking. Please wait...", "info");
-    let razorpayOpened = false;
 
     try {
       const activePackageId = selectedPackage._id;
@@ -2945,6 +2988,7 @@ bookingBtns.forEach((btn) => {
             eventDateKeys: lastResolvedSchedule.map((d) => d.dateKey),
             eventSchedule: lastResolvedSchedule,
             eventLocation,
+            cloudPlan,
             cloudRetentionDays,
             advancePolicyAccepted,
             paymentChoice,

@@ -27,6 +27,94 @@ const razorpay = new Razorpay({
   key_secret: process.env.RAZORPAY_KEY_SECRET,
 });
 
+const CLOUD_PLANS = {
+  none: {
+    days: 0,
+    price: 0,
+    enabled: false,
+    guestDays: 0,
+    qrCardsIncluded: 0,
+    label: 'No Cloud Service',
+  },
+  '7d': {
+    days: 7,
+    price: 0,
+    enabled: true,
+    guestDays: 0,
+    qrCardsIncluded: 0,
+    label: '7-Day Free Client Preview',
+  },
+  '90d': {
+    days: 90,
+    price: 1499,
+    enabled: true,
+    guestDays: 15,
+    qrCardsIncluded: 100,
+    label: '3 Months Cloud + 100 QR Cards + 15-Day Guest QR',
+  },
+  '180d': {
+    days: 180,
+    price: 1999,
+    enabled: true,
+    guestDays: 15,
+    qrCardsIncluded: 100,
+    label: '6 Months Cloud + 100 QR Cards + 15-Day Guest QR',
+  },
+  '365d': {
+    days: 365,
+    price: 2999,
+    enabled: true,
+    guestDays: 15,
+    qrCardsIncluded: 100,
+    label: '12 Months Cloud + 100 QR Cards + 15-Day Guest QR',
+  },
+};
+
+function isCloudEligiblePackage(packageName) {
+  const normalized = String(packageName || '')
+    .trim()
+    .toLowerCase();
+  return normalized.includes('standard') || normalized.includes('premium');
+}
+
+function resolveCloudSelection(packageName, requestedPlan, requestedDays) {
+  if (!isCloudEligiblePackage(packageName)) {
+    return {
+      cloudPlan: 'none',
+      cloudServiceEnabled: false,
+      cloudRetentionDays: 0,
+      cloudAddonCharge: 0,
+      guestAccessDays: 0,
+      qrCardsIncluded: 0,
+      label: CLOUD_PLANS.none.label,
+    };
+  }
+
+  let planKey = String(requestedPlan || '')
+    .trim()
+    .toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(CLOUD_PLANS, planKey)) {
+    const daysNum = Number(requestedDays);
+    if (daysNum === 0) planKey = 'none';
+    else if (daysNum === 7) planKey = '7d';
+    else if (daysNum === 180) planKey = '180d';
+    else if (daysNum === 365) planKey = '365d';
+    else if (daysNum === 90) planKey = '90d';
+    else planKey = '7d';
+  }
+
+  const chosen = CLOUD_PLANS[planKey];
+  return {
+    cloudPlan: planKey,
+    cloudServiceEnabled: chosen.enabled,
+    cloudRetentionDays: chosen.days,
+    cloudAddonCharge: chosen.price,
+    guestAccessDays: chosen.guestDays,
+    qrCardsIncluded: chosen.qrCardsIncluded,
+    label: chosen.label,
+  };
+}
+
 async function sendAndTrackReceiptEmail(booking, options = {}) {
   try {
     const result = await sendBookingReceiptEmail(booking, options);
@@ -101,6 +189,7 @@ exports.getBookedDates = catchAsync(async (req, res) => {
     data: {
       bookedDates,
       packageDayRules: PACKAGE_DAY_RULES,
+      cloudPlans: CLOUD_PLANS,
     },
   });
 });
@@ -143,10 +232,18 @@ exports.checkLocation = catchAsync(async (req, res, next) => {
         pkg.price,
         requestedDays,
       );
+      const cloudSelection = resolveCloudSelection(
+        pkg.name,
+        req.body.cloudPlan,
+        req.body.cloudRetentionDays,
+      );
       const travelCharge = travel.available
         ? roundMoney(travel.travelCharge || 0)
         : 0;
-      const totalPrice = roundMoney(dayPricing.packageSubtotal + travelCharge);
+      const cloudAddonCharge = roundMoney(cloudSelection.cloudAddonCharge || 0);
+      const totalPrice = roundMoney(
+        dayPricing.packageSubtotal + travelCharge + cloudAddonCharge,
+      );
       const advanceAmount = calculateAdvance(totalPrice);
       pricing = {
         basePackagePrice: dayPricing.basePackagePrice,
@@ -156,6 +253,11 @@ exports.checkLocation = catchAsync(async (req, res, next) => {
         extraDayRate: dayPricing.extraDayRate,
         extraDaysCharge: dayPricing.extraDaysCharge,
         travelCharge,
+        cloudPlan: cloudSelection.cloudPlan,
+        cloudServiceEnabled: cloudSelection.cloudServiceEnabled,
+        cloudRetentionDays: cloudSelection.cloudRetentionDays,
+        cloudAddonCharge,
+        cloudEligible: isCloudEligiblePackage(pkg.name),
         totalPrice,
         advancePercentage: ADVANCE_PERCENTAGE,
         advanceAmount,
@@ -203,10 +305,8 @@ exports.createOrder = catchAsync(async (req, res, next) => {
     );
   }
 
-  // Validate package day limits and calculate extra-day pricing on the server.
   const dayPricing = calculateMultiDayPricing(pkg.name, pkg.price, totalDays);
 
-  // Enforce serviceability radius and compute travel cost on the server.
   const travel = await evaluateTravelForLocation(eventLocation);
   if (!travel.available) {
     return next(new AppError(travel.message, 400));
@@ -214,9 +314,16 @@ exports.createOrder = catchAsync(async (req, res, next) => {
 
   await ensureEventDatesAvailable(eventDateKeys);
 
+  const cloudSelection = resolveCloudSelection(
+    pkg.name,
+    req.body.cloudPlan,
+    req.body.cloudRetentionDays,
+  );
+
   const travelCharge = roundMoney(travel.travelCharge || 0);
+  const cloudAddonCharge = roundMoney(cloudSelection.cloudAddonCharge || 0);
   const totalBookingPrice = roundMoney(
-    dayPricing.packageSubtotal + travelCharge,
+    dayPricing.packageSubtotal + travelCharge + cloudAddonCharge,
   );
   const advanceAmount = calculateAdvance(totalBookingPrice);
   const initialPaymentAmount =
@@ -227,12 +334,6 @@ exports.createOrder = catchAsync(async (req, res, next) => {
   const reservationExpiresAt = new Date(
     Date.now() + ONLINE_HOLD_MINUTES * 60 * 1000,
   );
-  const allowedRetention = [30, 90, 180, 365];
-  const cloudRetentionDays = allowedRetention.includes(
-    Number(req.body.cloudRetentionDays),
-  )
-    ? Number(req.body.cloudRetentionDays)
-    : 90;
 
   let booking;
   try {
@@ -249,6 +350,11 @@ exports.createOrder = catchAsync(async (req, res, next) => {
       extraDaysCharge: dayPricing.extraDaysCharge,
       travelCharge,
       travelDistanceKm: travel.distanceKm,
+      cloudPlan: cloudSelection.cloudPlan,
+      cloudServiceEnabled: cloudSelection.cloudServiceEnabled,
+      cloudRetentionDays: cloudSelection.cloudRetentionDays,
+      cloudAddonCharge,
+      guestAccessDays: cloudSelection.guestAccessDays,
       advancePercentage: ADVANCE_PERCENTAGE,
       advanceAmount,
       initialPaymentChoice: paymentChoice,
@@ -263,7 +369,6 @@ exports.createOrder = catchAsync(async (req, res, next) => {
       eventLocation,
       paymentStatus: 'pending',
       policyAcceptedAt: new Date(),
-      cloudRetentionDays,
     });
   } catch (error) {
     if (isDuplicateDateError(error)) {
@@ -288,6 +393,8 @@ exports.createOrder = catchAsync(async (req, res, next) => {
         paymentChoice,
         totalDays: String(totalDays),
         extraDaysCharge: String(dayPricing.extraDaysCharge),
+        cloudPlan: cloudSelection.cloudPlan,
+        cloudAddonCharge: String(cloudAddonCharge),
         advancePercentage: String(ADVANCE_PERCENTAGE),
         basePackagePrice: String(dayPricing.basePackagePrice),
         travelCharge: String(travelCharge),
@@ -312,6 +419,10 @@ exports.createOrder = catchAsync(async (req, res, next) => {
         extraDaysCharge: dayPricing.extraDaysCharge,
         travelCharge,
         travelDistanceKm: travel.distanceKm,
+        cloudPlan: cloudSelection.cloudPlan,
+        cloudServiceEnabled: cloudSelection.cloudServiceEnabled,
+        cloudRetentionDays: cloudSelection.cloudRetentionDays,
+        cloudAddonCharge,
         packagePrice: totalBookingPrice,
         totalPrice: totalBookingPrice,
         paymentChoice,
@@ -383,7 +494,6 @@ exports.verifyPayment = catchAsync(async (req, res, next) => {
       new AppError('No booking found for this transaction and user.', 404),
     );
 
-  // Make repeated Razorpay callbacks idempotent for both advance and full payments.
   if (
     booking.razorpayPaymentId === razorpay_payment_id &&
     ['partially_paid', 'paid'].includes(booking.paymentStatus)
@@ -426,7 +536,6 @@ exports.verifyPayment = catchAsync(async (req, res, next) => {
     );
   }
 
-  // Use the server-recorded initial amount, never an amount supplied by the browser.
   const hasRecordedInitialAmount =
     Number.isFinite(Number(booking.initialPaymentAmount)) &&
     Number(booking.initialPaymentAmount) > 0;
@@ -457,7 +566,6 @@ exports.verifyPayment = catchAsync(async (req, res, next) => {
   booking.reservationExpiresAt = undefined;
   await booking.save();
 
-  // Receipt notifications are best-effort: email/WhatsApp failures must never undo a verified payment.
   const [receiptEmail, receiptWhatsapp] = await Promise.all([
     sendAndTrackReceiptEmail(booking, {
       isBalancePayment: false,
