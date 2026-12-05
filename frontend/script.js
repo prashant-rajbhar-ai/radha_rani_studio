@@ -1872,6 +1872,9 @@ function setTravelStatusUI(stateType, message) {
 
 function updateTravelBreakdownUI(travelResult = null) {
   const basePrice = Number(activeBookingPackage?.price || 0);
+  const cloudAddonCharge = Number(
+    getSelectedCloudPlan(activeBookingPackage?.name)?.price || 0,
+  );
   const advPct = Number(travelResult?.pricing?.advancePercentage ?? 10);
   const remPct = 100 - advPct;
 
@@ -1879,23 +1882,27 @@ function updateTravelBreakdownUI(travelResult = null) {
     travelBasePriceEl.textContent = basePrice ? formatInr(basePrice) : "—";
 
   if (!travelResult) {
+    const preTravelTotal = basePrice + cloudAddonCharge;
     if (travelCostValueEl) travelCostValueEl.textContent = "Enter PIN code";
     if (travelTotalPriceEl)
-      travelTotalPriceEl.textContent = basePrice ? formatInr(basePrice) : "—";
+      travelTotalPriceEl.textContent = basePrice
+        ? formatInr(preTravelTotal)
+        : "—";
     if (travelExplanationEl) {
       travelExplanationEl.textContent = "";
       travelExplanationEl.classList.add("hidden");
     }
     if (advanceChoiceNoteEl) {
       const baseAdv =
-        Math.round(((basePrice * advPct) / 100 + Number.EPSILON) * 100) / 100;
+        Math.round(((preTravelTotal * advPct) / 100 + Number.EPSILON) * 100) /
+        100;
       advanceChoiceNoteEl.textContent = basePrice
         ? `Pay ${formatInr(baseAdv)} now (${advPct}%) and the remaining ${remPct}% later.`
         : `Pay ${advPct}% now and the remaining ${remPct}% later.`;
     }
     if (fullChoiceNoteEl) {
       fullChoiceNoteEl.textContent = basePrice
-        ? `Pay ${formatInr(basePrice)} now (100%). No balance will remain after verification.`
+        ? `Pay ${formatInr(preTravelTotal)} now (100%). No balance will remain after verification.`
         : "Pay 100% now. No balance will remain after successful verification.";
     }
     if (eventLocationSubmitBtn) {
@@ -1919,9 +1926,6 @@ function updateTravelBreakdownUI(travelResult = null) {
     return;
   }
 
-  const cloudAddonCharge = Number(
-    getSelectedCloudPlan(activeBookingPackage?.name)?.price || 0,
-  );
   const travelCharge = Number(travelResult.travelCharge || 0);
   const baseTotalPrice = Number(
     travelResult.pricing?.totalPrice ?? basePrice + travelCharge,
@@ -2149,6 +2153,7 @@ function collectEventLocation(selectedPackage = null) {
   activeLocationCheck = null;
   clearTimeout(locationCheckDebounceTimer);
   locationCheckSequence += 1;
+  eventLocationForm.reset();
 
   const initialCloud = getSelectedCloudPlan(selectedPackage?.name);
   document.querySelectorAll('input[name="cloudPlan"]').forEach((radio) => {
@@ -2972,6 +2977,8 @@ bookingBtns.forEach((btn) => {
       ...eventLocation
     } = eventLocationWithPolicy;
     setBookingButtonBusy(btn, true);
+    setBookingFeedback("Preparing your booking. Please wait...", "info");
+    let razorpayOpened = false;
 
     try {
       const activePackageId = selectedPackage._id;
