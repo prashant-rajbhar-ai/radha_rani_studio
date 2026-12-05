@@ -424,6 +424,12 @@
 }
 
 @media only screen and (max-width: 840px) {
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
   .gallery-topbar {
     position: sticky;
     top: 0;
@@ -433,24 +439,24 @@
     max-width: 100%;
   }
 
-  .gallery-topbar-inner,
-  .gallery-page-container {
+  .gallery-topbar-inner {
     width: 100%;
     max-width: 100%;
     min-width: 0;
-    padding-left: 16px;
-    padding-right: 16px;
-  }
-
-  .gallery-page-container {
-    margin: 24px auto 64px;
+    padding: 12px 14px;
+    gap: 8px;
   }
 
   .gallery-brand {
     font-size: 1rem;
     line-height: 1.2;
     min-width: 0;
-    overflow-wrap: anywhere;
+    flex: 1 1 auto;
+  }
+
+  .gallery-topbar-actions {
+    gap: 8px;
+    flex-shrink: 0;
   }
 
   .gallery-back-btn {
@@ -458,6 +464,14 @@
     font-size: 0.75rem;
     white-space: nowrap;
     flex-shrink: 0;
+  }
+
+  .gallery-page-container {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    margin: 24px auto 64px;
+    padding: 0 14px;
   }
 
   .gallery-hero-header h1 {
@@ -468,14 +482,35 @@
   }
 
   .gallery-subtitle {
-    font-size: 0.9rem;
+    font-size: 0.88rem;
     max-width: 100%;
   }
 
-  .gallery-controls {
-    padding: 16px;
+  .gallery-lookup-card {
+    width: 100%;
     max-width: 100%;
     min-width: 0;
+    padding: 20px 14px;
+  }
+
+  .gallery-lookup-form {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .gallery-lookup-form input,
+  .gallery-lookup-form button {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .gallery-controls {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 16px 14px;
   }
 
   .gallery-meta-bar {
@@ -497,21 +532,9 @@
     font-size: 0.78rem;
   }
 
-  .gallery-lookup-card {
-    padding: 20px 16px;
-    max-width: 100%;
-    min-width: 0;
-  }
-
-  .gallery-lookup-form {
-    flex-direction: column;
-  }
-
-  .gallery-lookup-form input,
-  .gallery-lookup-form button {
-    width: 100%;
-    max-width: 100%;
-    min-width: 0;
+  .gallery-media-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
   }
 
   .lightbox-nav {
@@ -532,21 +555,5 @@
     flex-direction: column;
     align-items: stretch;
     text-align: center;
-  }
-
-  .gallery-page-container button,
-  .gallery-topbar button,
-  .gallery-lookup-form input[type="search"],
-  .gallery-lookup-form button {
-    max-width: 100%;
-    min-width: 0;
-    width: auto;
-    box-sizing: border-box;
-  }
-
-  .gallery-lookup-form button[type="submit"],
-  .gallery-lookup-form input[type="email"],
-  .gallery-lookup-form input[type="search"] {
-    width: 100%;
   }
 }
