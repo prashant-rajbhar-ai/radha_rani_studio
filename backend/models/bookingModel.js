@@ -155,6 +155,8 @@ const bookingSchema = new mongoose.Schema(
     razorpayOrderId: { type: String },
     razorpayPaymentId: { type: String },
     razorpaySignature: { type: String },
+    pendingBalanceOrderId: { type: String, default: '' },
+    pendingBalanceOrderAmount: { type: Number, min: 0, default: 0 },
     receiptEmailStatus: {
       type: String,
       enum: ['not_sent', 'sent', 'failed', 'no_email'],

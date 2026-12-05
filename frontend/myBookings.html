@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My Bookings &amp; Payments | Radha Rani Studio</title>
+    <meta
+      name="description"
+      content="View your Radha Rani Studio wedding bookings, pay remaining balance online, and download official PDF receipts."
+    />
+    <meta name="robots" content="noindex, nofollow" />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="192x192"
+      href="https://media.radharanistudio.in/images/favicon-transparent.png"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&family=Roboto+Slab:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
+    />
+    <link rel="stylesheet" href="myBookings.css" />
+  </head>
+  <body>
+    <header class="bookings-navbar">
+      <div class="bookings-navbar-inner">
+        <a href="./index.html" class="brand-link">
+          <img
+            src="https://media.radharanistudio.in/images/favicon-transparent.png"
+            alt="Radha Rani Studio logo"
+          />
+          <span>Radha Rani Studio</span>
+        </a>
+
+        <nav class="bookings-nav-links" aria-label="Account navigation">
+          <a href="./index.html" class="nav-pill">Home</a>
+          <a href="./clientGallery.html" id="nav-gallery-link" class="nav-pill"
+            >Client Gallery</a
+          >
+          <button
+            type="button"
+            id="nav-logout-btn"
+            class="nav-pill nav-pill-logout hidden"
+          >
+            <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
+            Log Out
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="bookings-main">
+      <!-- Login Panel (shown when not signed in) -->
+      <section id="login-section" class="auth-card hidden">
+        <p class="eyebrow">CLIENT PORTAL</p>
+        <h1>Sign in to view your bookings</h1>
+        <p class="subtitle">
+          Access your reserved dates, pay your remaining balance securely via
+          Razorpay, and download official PDF receipts.
+        </p>
+
+        <p
+          id="login-status"
+          class="status-banner hidden"
+          role="status"
+          aria-live="polite"
+        ></p>
+
+        <form id="bookings-login-form" class="login-form">
+          <label for="login-email">Email Address</label>
+          <input
+            type="email"
+            id="login-email"
+            name="email"
+            autocomplete="email"
+            placeholder="you@example.com"
+            required
+          />
+
+          <label for="login-password">Password</label>
+          <div class="password-wrap">
+            <input
+              type="password"
+              id="login-password"
+              name="password"
+              autocomplete="current-password"
+              placeholder="Enter your password"
+              required
+            />
+            <button
+              type="button"
+              id="toggle-login-password"
+              class="eye-btn"
+              aria-label="Show password"
+              aria-pressed="false"
+            >
+              <i class="fa-regular fa-eye" aria-hidden="true"></i>
+            </button>
+          </div>
+
+          <button type="submit" id="login-submit-btn" class="btn-primary">
+            Sign In
+          </button>
+        </form>
+
+        <p class="auth-helper">
+          Need to book a new event?
+          <a href="./index.html#tariffs">Browse Packages</a>
+        </p>
+      </section>
+
+      <!-- Bookings Dashboard (shown when signed in) -->
+      <section id="dashboard-section" class="dashboard hidden">
+        <div class="dashboard-header">
+          <div>
+            <p class="eyebrow">RADHA RANI STUDIO</p>
+            <h1>My Bookings &amp; Payments</h1>
+            <p class="subtitle">
+              Signed in as <strong id="client-identity-label">—</strong>
+            </p>
+          </div>
+          <div class="dashboard-header-actions">
+            <button type="button" id="refresh-bookings-btn" class="btn-outline">
+              <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+              Refresh
+            </button>
+            <a href="./index.html#tariffs" class="btn-primary">
+              Book Another Event
+            </a>
+          </div>
+        </div>
+
+        <div class="summary-strip" id="summary-strip">
+          <div class="summary-card">
+            <span>Confirmed Bookings</span>
+            <strong id="summary-total-count">0</strong>
+          </div>
+          <div class="summary-card">
+            <span>Total Paid</span>
+            <strong id="summary-total-paid" class="text-paid">₹0.00</strong>
+          </div>
+          <div class="summary-card">
+            <span>Total Remaining Balance</span>
+            <strong id="summary-total-due" class="text-due">₹0.00</strong>
+          </div>
+        </div>
+
+        <p
+          id="dashboard-status"
+          class="status-banner hidden"
+          role="status"
+          aria-live="polite"
+        ></p>
+
+        <div id="bookings-loading" class="empty-state hidden">
+          <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+          <p>Loading your bookings…</p>
+        </div>
+
+        <div id="bookings-empty" class="empty-state hidden">
+          <i class="fa-regular fa-calendar-xmark" aria-hidden="true"></i>
+          <h2>No confirmed bookings yet</h2>
+          <p>
+            Once you book a package and verify your advance payment, it will
+            appear here along with your receipts and remaining balance.
+          </p>
+          <a href="./index.html#tariffs" class="btn-primary">View Packages</a>
+        </div>
+
+        <div id="bookings-list" class="bookings-list"></div>
+      </section>
+    </main>
+
+    <footer class="bookings-footer">
+      <p>
+        Need help with a payment or booking? Call or WhatsApp
+        <a href="tel:+917458006822">+91 7458006822</a> ·
+        <a href="mailto:radharanistudio2026@gmail.com"
+          >radharanistudio2026@gmail.com</a
+        >
+      </p>
+      <p>&copy; 2026 Radha Rani Studio. All Rights Reserved.</p>
+    </footer>
+
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <script src="myBookings.js"></script>
+  </body>
+</html>

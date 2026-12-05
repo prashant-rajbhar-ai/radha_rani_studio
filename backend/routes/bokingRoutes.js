@@ -18,6 +18,11 @@ router.post('/create-order/:packageId', bookingController.createOrder);
 router.post('/verify', bookingController.verifyPayment);
 router.get('/:bookingId/receipt.pdf', bookingController.getReceiptPdf);
 router.get('/my-bookings', bookingController.getMyBookings);
+router.post('/:bookingId/balance-order', bookingController.createBalanceOrder);
+router.post(
+  '/:bookingId/verify-balance',
+  bookingController.verifyBalancePayment,
+);
 
 // Administrator-only booking and payment management.
 router.get(

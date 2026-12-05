@@ -594,15 +594,223 @@ exports.verifyPayment = catchAsync(async (req, res, next) => {
   });
 });
 
+
+function isBookingOwner(booking, user) {
+  if (!booking || !user) return false;
+  const bookingUserId = booking.user?._id
+    ? String(booking.user._id)
+    : String(booking.user || '');
+  if (bookingUserId && bookingUserId === String(user.id)) return true;
+
+  const userEmail = String(user.email || '')
+    .trim()
+    .toLowerCase();
+  const clientEmail = String(booking.clientDetails?.email || '')
+    .trim()
+    .toLowerCase();
+  return Boolean(userEmail && clientEmail && userEmail === clientEmail);
+}
+
+exports.createBalanceOrder = catchAsync(async (req, res, next) => {
+  const booking = await Booking.findById(req.params.bookingId);
+  if (!booking) return next(new AppError('Booking not found.', 404));
+
+  if (req.user.role !== 'admin' && !isBookingOwner(booking, req.user)) {
+    return next(
+      new AppError('You do not have permission to pay for this booking.', 403),
+    );
+  }
+
+  if (booking.paymentStatus === 'paid') {
+    return next(new AppError('This booking is already fully paid.', 400));
+  }
+
+  if (booking.paymentStatus !== 'partially_paid') {
+    return next(
+      new AppError(
+        'Remaining balance payment is only available for partially paid bookings.',
+        409,
+      ),
+    );
+  }
+
+  const totalPrice = roundMoney(Number(booking.price || 0));
+  const amountPaid = roundMoney(Number(booking.amountPaid || 0));
+  const remainingBalance = roundMoney(Math.max(totalPrice - amountPaid, 0));
+
+  if (remainingBalance <= 0) {
+    return next(new AppError('No remaining balance is due on this booking.', 400));
+  }
+
+  const receiptSuffix = `${String(booking._id).slice(-12)}_${Date.now().toString().slice(-4)}`;
+  const order = await razorpay.orders.create({
+    amount: Math.round(remainingBalance * 100),
+    currency: 'INR',
+    receipt: `rrs_bal_${receiptSuffix}`,
+    notes: {
+      bookingId: String(booking._id),
+      paymentType: 'remaining_balance',
+      totalPrice: String(totalPrice),
+      amountPaidBefore: String(amountPaid),
+      remainingBalance: String(remainingBalance),
+    },
+  });
+
+  booking.pendingBalanceOrderId = order.id;
+  booking.pendingBalanceOrderAmount = remainingBalance;
+  await booking.save();
+
+  return res.status(201).json({
+    status: 'success',
+    key_id: process.env.RAZORPAY_KEY_ID,
+    order,
+    booking,
+    payment: {
+      totalPrice,
+      amountPaid,
+      amountDueNow: remainingBalance,
+      balanceDue: remainingBalance,
+    },
+  });
+});
+
+exports.verifyBalancePayment = catchAsync(async (req, res, next) => {
+  const { razorpay_order_id, razorpay_payment_id, razorpay_signature } =
+    req.body;
+
+  if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+    return next(
+      new AppError('Please provide all required payment details.', 400),
+    );
+  }
+
+  if (!/^[a-f0-9]{64}$/i.test(String(razorpay_signature))) {
+    return next(
+      new AppError(
+        'Payment verification failed. Invalid transaction signature.',
+        400,
+      ),
+    );
+  }
+
+  const signedPayload = `${razorpay_order_id}|${razorpay_payment_id}`;
+  const generatedSignature = crypto
+    .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+    .update(signedPayload)
+    .digest('hex');
+  const expected = Buffer.from(generatedSignature, 'hex');
+  const received = Buffer.from(razorpay_signature, 'hex');
+
+  if (
+    expected.length !== received.length ||
+    !crypto.timingSafeEqual(expected, received)
+  ) {
+    return next(
+      new AppError(
+        'Payment verification failed. Invalid transaction signature.',
+        400,
+      ),
+    );
+  }
+
+  const booking = await Booking.findById(req.params.bookingId);
+  if (!booking) return next(new AppError('Booking not found.', 404));
+
+  if (req.user.role !== 'admin' && !isBookingOwner(booking, req.user)) {
+    return next(
+      new AppError(
+        'You do not have permission to verify payment for this booking.',
+        403,
+      ),
+    );
+  }
+
+  // Idempotency guard if Razorpay callback fires twice
+  const alreadyRecorded = (booking.paymentEntries || []).some(
+    (entry) => entry.referenceId === razorpay_payment_id,
+  );
+  if (alreadyRecorded) {
+    return res.status(200).json({
+      status: 'success',
+      message: 'This remaining balance payment was already verified.',
+      booking,
+    });
+  }
+
+  if (
+    !booking.pendingBalanceOrderId ||
+    booking.pendingBalanceOrderId !== razorpay_order_id
+  ) {
+    return next(
+      new AppError(
+        'This payment order does not match the active balance order for this booking.',
+        400,
+      ),
+    );
+  }
+
+  if (booking.paymentStatus !== 'partially_paid') {
+    return next(
+      new AppError(
+        'This booking is no longer awaiting a remaining balance payment. Please contact Radha Rani Studio if money was debited.',
+        409,
+      ),
+    );
+  }
+
+  const totalPrice = roundMoney(Number(booking.price || 0));
+  const paidBefore = roundMoney(Number(booking.amountPaid || 0));
+  const remainingBefore = roundMoney(Math.max(totalPrice - paidBefore, 0));
+  const recordedOrderAmt = roundMoney(
+    Number(booking.pendingBalanceOrderAmount || 0),
+  );
+  const amountReceived =
+    recordedOrderAmt > 0
+      ? Math.min(recordedOrderAmt, remainingBefore)
+      : remainingBefore;
+
+  booking.amountPaid = roundMoney(paidBefore + amountReceived);
+  booking.balanceDue = roundMoney(Math.max(totalPrice - booking.amountPaid, 0));
+  booking.paymentStatus = booking.balanceDue <= 0 ? 'paid' : 'partially_paid';
+  booking.paymentEntries.push({
+    amount: amountReceived,
+    method: 'razorpay',
+    referenceId: razorpay_payment_id,
+    paidAt: new Date(),
+    note: 'Remaining balance payment received through Razorpay.',
+  });
+  booking.pendingBalanceOrderId = '';
+  booking.pendingBalanceOrderAmount = 0;
+  await booking.save();
+
+  const [receiptEmail, receiptWhatsapp] = await Promise.all([
+    sendAndTrackReceiptEmail(booking, {
+      isBalancePayment: true,
+      latestPaymentAmount: amountReceived,
+    }),
+    sendAndTrackReceiptWhatsapp(booking, {
+      isBalancePayment: true,
+      latestPaymentAmount: amountReceived,
+    }),
+  ]);
+
+  return res.status(200).json({
+    status: 'success',
+    message:
+      booking.balanceDue <= 0
+        ? 'Remaining balance verified! Your booking is now fully paid.'
+        : 'Payment verified and updated on your booking.',
+    receiptEmail,
+    receiptWhatsapp,
+    booking,
+  });
+});
+
 exports.getReceiptPdf = catchAsync(async (req, res, next) => {
   const booking = await Booking.findById(req.params.bookingId);
   if (!booking) return next(new AppError('Booking not found.', 404));
 
-  const bookingUserId = booking.user?._id
-    ? String(booking.user._id)
-    : String(booking.user || '');
-  const isOwner = bookingUserId && bookingUserId === String(req.user.id);
-  if (req.user.role !== 'admin' && !isOwner) {
+  if (req.user.role !== 'admin' && !isBookingOwner(booking, req.user)) {
     return next(
       new AppError('You do not have permission to access this receipt.', 403),
     );
@@ -637,9 +845,24 @@ exports.getReceiptPdf = catchAsync(async (req, res, next) => {
 });
 
 exports.getMyBookings = catchAsync(async (req, res) => {
-  const bookings = await Booking.find({ user: req.user.id }).sort({
+  const email = String(req.user?.email || '')
+    .trim()
+    .toLowerCase();
+  const orFilters = [{ user: req.user.id }];
+  if (email) {
+    const escapedEmail = email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    orFilters.push({
+      'clientDetails.email': new RegExp(`^${escapedEmail}$`, 'i'),
+    });
+  }
+
+  const bookings = await Booking.find({
+    $or: orFilters,
+    paymentStatus: { $in: ['partially_paid', 'paid', 'cancelled'] },
+  }).sort({
     createdAt: -1,
   });
+
   res
     .status(200)
     .json({ status: 'success', results: bookings.length, data: { bookings } });
