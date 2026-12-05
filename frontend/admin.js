@@ -1502,6 +1502,43 @@
         actionStack.append(printButton);
       }
 
+      const guestBtn = document.createElement("button");
+      guestBtn.type = "button";
+      guestBtn.className = "table-action-btn";
+      guestBtn.textContent = booking.guestAccessApproved
+        ? `Copy Guest QR (${booking.guestAccessDays || 15}d)`
+        : "Enable Guest Photos (15d)";
+      guestBtn.addEventListener("click", async () => {
+        guestBtn.disabled = true;
+        try {
+          const days = booking.guestAccessDays || 15;
+          const result = await api(
+            `/galleries/admin/${encodeURIComponent(booking._id)}/guest-access`,
+            {
+              method: "PATCH",
+              body: JSON.stringify({
+                approved: true,
+                days,
+                publishGallery: true,
+              }),
+            },
+          );
+          const guestUrl = result.data?.guestUrl || "";
+          if (guestUrl && navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(guestUrl).catch(() => {});
+          }
+          setFeedback(
+            `Guest photos active (${days} days). QR link copied: ${guestUrl}`,
+          );
+          await loadBookings();
+        } catch (err) {
+          setFeedback(err.message);
+        } finally {
+          guestBtn.disabled = false;
+        }
+      });
+      actionStack.append(guestBtn);
+
       if (actionStack.childElementCount) actionCell.append(actionStack);
       else actionCell.textContent = paymentStatus === "paid" ? "Complete" : "—";
       row.append(actionCell);

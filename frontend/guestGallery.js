@@ -1,0 +1,178 @@
+const GUEST_GALLERY_API =
+  "https://radha-rani-studio.onrender.com/api/v1/galleries/guest";
+
+const codeForm = document.getElementById("guest-code-form");
+const codeInput = document.getElementById("guest-code-input");
+const statusBanner = document.getElementById("guest-status-banner");
+const metaSection = document.getElementById("guest-gallery-meta");
+const photosGrid = document.getElementById("guest-photos-grid");
+
+let guestPhotos = [];
+let lightboxIndex = 0;
+
+function showGuestStatus(message, type = "info") {
+  statusBanner.textContent = message;
+  statusBanner.className = `booking-feedback is-visible is-${type}`;
+}
+
+function clearGuestStatus() {
+  statusBanner.textContent = "";
+  statusBanner.className = "booking-feedback";
+}
+
+function formatGuestExpiry(expiresAt, daysRemaining) {
+  const expiryDate = new Date(expiresAt);
+  const formatted = expiryDate.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  return `Guest access ends ${formatted} (${daysRemaining} day${daysRemaining === 1 ? "" : "s"} left)`;
+}
+
+function renderGuestPhotos(data) {
+  guestPhotos = data.photos || [];
+  metaSection.classList.remove("hidden");
+  document.getElementById("guest-album-title").textContent =
+    data.title || "Wedding Guest Photos";
+  document.getElementById("guest-photo-count").textContent =
+    `${guestPhotos.length} photo${guestPhotos.length === 1 ? "" : "s"} available to download`;
+
+  const pill = document.getElementById("guest-expiry-pill");
+  const daysLeft = Number(data.daysRemaining ?? 0);
+  document.getElementById("guest-expiry-text").textContent = formatGuestExpiry(
+    data.guestAccessExpiresAt,
+    daysLeft,
+  );
+  pill.classList.toggle("is-expiring-soon", daysLeft <= 5);
+
+  if (!guestPhotos.length) {
+    photosGrid.innerHTML = "";
+    showGuestStatus(
+      "No guest photos have been uploaded to this folder yet.",
+      "info",
+    );
+    return;
+  }
+
+  clearGuestStatus();
+  photosGrid.innerHTML = guestPhotos
+    .map(
+      (item, idx) => `
+        <article class="media-card">
+          <button type="button" class="media-thumb-btn" data-index="${idx}">
+            <img src="${item.previewUrl}" alt="${item.fileName}" loading="lazy" />
+          </button>
+          <div class="media-card-footer">
+            <span class="media-filename" title="${item.fileName}">${item.fileName}</span>
+            <a
+              href="${item.downloadUrl}"
+              download="${item.fileName}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="media-download-link"
+              title="Download ${item.fileName}"
+            >
+              <i class="fa-solid fa-download"></i>
+            </a>
+          </div>
+        </article>
+      `,
+    )
+    .join("");
+
+  photosGrid.querySelectorAll(".media-thumb-btn").forEach((btn) => {
+    btn.addEventListener("click", () =>
+      openLightbox(Number(btn.dataset.index)),
+    );
+  });
+}
+
+async function loadGuestGallery(rawCode) {
+  const code = String(rawCode || "")
+    .trim()
+    .toUpperCase();
+  if (!code) return;
+
+  codeInput.value = code;
+  showGuestStatus("Checking gallery access and loading photos...", "info");
+
+  try {
+    const res = await fetch(`${GUEST_GALLERY_API}/${encodeURIComponent(code)}`);
+    const payload = await res.json().catch(() => ({}));
+
+    if (!res.ok) {
+      metaSection.classList.add("hidden");
+      photosGrid.innerHTML = "";
+      showGuestStatus(
+        payload.message ||
+          "This guest photo gallery is currently unavailable or private to the client.",
+        "error",
+      );
+      return;
+    }
+
+    renderGuestPhotos(payload.data || {});
+  } catch (err) {
+    metaSection.classList.add("hidden");
+    photosGrid.innerHTML = "";
+    showGuestStatus("Could not connect to the gallery server.", "error");
+  }
+}
+
+const lightbox = document.getElementById("gallery-lightbox");
+const lightboxWrapper = document.getElementById("lightbox-media-wrapper");
+
+function openLightbox(idx) {
+  lightboxIndex = idx;
+  renderLightbox();
+  lightbox.classList.remove("hidden");
+  document.body.classList.add("no-scroll");
+}
+
+function closeLightbox() {
+  lightbox.classList.add("hidden");
+  lightboxWrapper.innerHTML = "";
+  document.body.classList.remove("no-scroll");
+}
+
+function renderLightbox() {
+  const item = guestPhotos[lightboxIndex];
+  if (!item) return;
+  lightboxWrapper.innerHTML = `<img src="${item.previewUrl}" alt="${item.fileName}" />`;
+  document.getElementById("lightbox-filename").textContent = item.fileName;
+  const dl = document.getElementById("lightbox-download");
+  dl.href = item.downloadUrl;
+  dl.setAttribute("download", item.fileName);
+}
+
+document
+  .getElementById("lightbox-close")
+  .addEventListener("click", closeLightbox);
+document.getElementById("lightbox-prev").addEventListener("click", () => {
+  lightboxIndex = (lightboxIndex - 1 + guestPhotos.length) % guestPhotos.length;
+  renderLightbox();
+});
+document.getElementById("lightbox-next").addEventListener("click", () => {
+  lightboxIndex = (lightboxIndex + 1) % guestPhotos.length;
+  renderLightbox();
+});
+lightbox.addEventListener("click", (e) => {
+  if (e.target === lightbox) closeLightbox();
+});
+document.addEventListener("keydown", (e) => {
+  if (lightbox.classList.contains("hidden")) return;
+  if (e.key === "Escape") closeLightbox();
+  if (e.key === "ArrowLeft") document.getElementById("lightbox-prev").click();
+  if (e.key === "ArrowRight") document.getElementById("lightbox-next").click();
+});
+
+codeForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  loadGuestGallery(codeInput.value);
+});
+
+const initialCode = new URLSearchParams(window.location.search).get("code");
+if (initialCode) {
+  loadGuestGallery(initialCode);
+}

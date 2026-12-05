@@ -227,6 +227,12 @@ exports.createOrder = catchAsync(async (req, res, next) => {
   const reservationExpiresAt = new Date(
     Date.now() + ONLINE_HOLD_MINUTES * 60 * 1000,
   );
+  const allowedRetention = [30, 90, 180, 365];
+  const cloudRetentionDays = allowedRetention.includes(
+    Number(req.body.cloudRetentionDays),
+  )
+    ? Number(req.body.cloudRetentionDays)
+    : 90;
 
   let booking;
   try {
@@ -257,6 +263,7 @@ exports.createOrder = catchAsync(async (req, res, next) => {
       eventLocation,
       paymentStatus: 'pending',
       policyAcceptedAt: new Date(),
+      cloudRetentionDays,
     });
   } catch (error) {
     if (isDuplicateDateError(error)) {

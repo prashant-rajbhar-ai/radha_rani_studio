@@ -165,6 +165,43 @@ const bookingSchema = new mongoose.Schema(
       maxlength: 500,
       default: '',
     },
+    cloudRetentionDays: {
+      type: Number,
+      enum: [30, 90, 180, 365],
+      default: 90,
+    },
+    galleryFolderPrefix: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    galleryPublishedAt: {
+      type: Date,
+      default: null,
+    },
+    cloudExpiresAt: {
+      type: Date,
+      default: null,
+    },
+    guestAccessApproved: {
+      type: Boolean,
+      default: false,
+    },
+    guestAccessCode: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      index: true,
+      sparse: true,
+    },
+    guestAccessDays: {
+      type: Number,
+      default: 15,
+    },
+    guestAccessExpiresAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true },
 );

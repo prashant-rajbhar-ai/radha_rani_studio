@@ -91,6 +91,49 @@ function renderAlbumSwitcher() {
   });
 }
 
+visibleItems = (gallery.items || []).filter((item) => {
+  if (activeMediaFilter === "all") return true;
+  if (activeMediaFilter === "reels") return item.album === "reels";
+  return item.mediaType === activeMediaFilter;
+});
+
+if (visibleItems.length === 0) {
+  mediaGrid.innerHTML = "";
+  showStatus("No photos, videos, or reels match this filter yet.", "info");
+  return;
+}
+
+clearStatus();
+mediaGrid.innerHTML = visibleItems
+  .map(
+    (item, idx) => `
+        <article class="media-card">
+          <button type="button" class="media-thumb-btn" data-item-index="${idx}">
+            ${
+              item.mediaType === "video"
+                ? `<video src="${item.previewUrl}" preload="metadata" muted></video>
+                   <span class="media-video-badge"><i class="fa-solid fa-play"></i> ${item.album === "reels" ? "Reel" : "Video"}</span>`
+                : `<img src="${item.previewUrl}" alt="${item.fileName}" loading="lazy" />`
+            }
+          </button>
+          <div class="media-card-footer">
+            <span class="media-filename" title="${item.fileName}">${item.fileName}</span>
+            <a
+              href="${item.downloadUrl}"
+              download="${item.fileName}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="media-download-link"
+              title="Download ${item.fileName}"
+            >
+              <i class="fa-solid fa-download"></i>
+            </a>
+          </div>
+        </article>
+      `,
+  )
+  .join("");
+
 function renderActiveGallery() {
   const gallery = allGalleries[activeGalleryIndex];
   if (!gallery) return;
@@ -109,13 +152,15 @@ function renderActiveGallery() {
 
   renderAlbumSwitcher();
 
-  visibleItems = (gallery.items || []).filter((item) =>
-    activeMediaFilter === "all" ? true : item.mediaType === activeMediaFilter,
-  );
+  visibleItems = (gallery.items || []).filter((item) => {
+    if (activeMediaFilter === "all") return true;
+    if (activeMediaFilter === "reels") return item.album === "reels";
+    return item.mediaType === activeMediaFilter;
+  });
 
   if (visibleItems.length === 0) {
     mediaGrid.innerHTML = "";
-    showStatus("No photos or videos match this filter yet.", "info");
+    showStatus("No photos, videos, or reels match this filter yet.", "info");
     return;
   }
 
@@ -127,15 +172,15 @@ function renderActiveGallery() {
           <button type="button" class="media-thumb-btn" data-item-index="${idx}">
             ${
               item.mediaType === "video"
-                ? `<video src="${item.signedUrl}" preload="metadata" muted></video>
-                   <span class="media-video-badge"><i class="fa-solid fa-play"></i> Video</span>`
-                : `<img src="${item.signedUrl}" alt="${item.fileName}" loading="lazy" />`
+                ? `<video src="${item.previewUrl}" preload="metadata" muted></video>
+                   <span class="media-video-badge"><i class="fa-solid fa-play"></i> ${item.album === "reels" ? "Reel" : "Video"}</span>`
+                : `<img src="${item.previewUrl}" alt="${item.fileName}" loading="lazy" />`
             }
           </button>
           <div class="media-card-footer">
             <span class="media-filename" title="${item.fileName}">${item.fileName}</span>
             <a
-              href="${item.signedUrl}"
+              href="${item.downloadUrl}"
               download="${item.fileName}"
               target="_blank"
               rel="noopener noreferrer"
@@ -221,12 +266,12 @@ function renderLightboxItem() {
 
   lightboxWrapper.innerHTML =
     item.mediaType === "video"
-      ? `<video src="${item.signedUrl}" controls autoplay playsinline></video>`
-      : `<img src="${item.signedUrl}" alt="${item.fileName}" />`;
+      ? `<video src="${item.previewUrl}" controls autoplay playsinline></video>`
+      : `<img src="${item.previewUrl}" alt="${item.fileName}" />`;
 
   document.getElementById("lightbox-filename").textContent = item.fileName;
   const dl = document.getElementById("lightbox-download");
-  dl.href = item.signedUrl;
+  dl.href = item.downloadUrl;
   dl.setAttribute("download", item.fileName);
 }
 

@@ -2156,6 +2156,10 @@ eventLocationForm?.addEventListener("submit", async (event) => {
 
   const formData = new FormData(eventLocationForm);
   const eventLocation = {
+    country: "India",
+    cloudRetentionDays: Number(formData.get("cloudRetentionDays") || 90),
+    paymentChoice: String(formData.get("paymentChoice") || "advance"),
+    advancePolicyAccepted: formData.get("advancePolicyAccepted") === "on",
     venueName: String(formData.get("venueName") || "").trim(),
     addressLine: String(formData.get("addressLine") || "").trim(),
     locality: String(formData.get("locality") || "").trim(),
@@ -2915,8 +2919,12 @@ bookingBtns.forEach((btn) => {
 
     const eventLocationWithPolicy = await collectEventLocation(selectedPackage);
     if (!eventLocationWithPolicy) return;
-    const { advancePolicyAccepted, paymentChoice, ...eventLocation } =
-      eventLocationWithPolicy;
+    const {
+      advancePolicyAccepted,
+      paymentChoice,
+      cloudRetentionDays,
+      ...eventLocation
+    } = eventLocationWithPolicy;
 
     setBookingButtonBusy(btn, true);
     setBookingFeedback("Preparing your booking. Please wait...", "info");
@@ -2937,6 +2945,7 @@ bookingBtns.forEach((btn) => {
             eventDateKeys: lastResolvedSchedule.map((d) => d.dateKey),
             eventSchedule: lastResolvedSchedule,
             eventLocation,
+            cloudRetentionDays,
             advancePolicyAccepted,
             paymentChoice,
           }),

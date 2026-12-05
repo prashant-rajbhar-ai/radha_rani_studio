@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Guest Wedding Photos | Radha Rani Studio</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&family=Roboto+Slab:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="clientGallery.css" />
+  </head>
+  <body>
+    <header class="gallery-topbar">
+      <div class="gallery-topbar-inner">
+        <a href="index.html" class="gallery-brand">Radha Rani Studio</a>
+        <div class="gallery-topbar-actions">
+          <a href="index.html" class="brown-button gallery-back-btn">
+            <i class="fa-solid fa-arrow-left"></i> Back to Home
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main class="gallery-page-container">
+      <section class="gallery-hero-header">
+        <p class="gallery-eyebrow">GUEST PHOTO GALLERY</p>
+        <h1 id="guest-gallery-heading">Wedding Guest Photos</h1>
+        <p class="gallery-subtitle">
+          View and download event photos shared with guests during the active
+          15-to-30-day window.
+        </p>
+      </section>
+
+      <section class="gallery-lookup-card">
+        <h3>Enter Event Gallery Code</h3>
+        <p>
+          Scan your visiting card QR or enter the event code shared with you.
+        </p>
+        <form id="guest-code-form" class="gallery-lookup-form">
+          <input
+            type="text"
+            id="guest-code-input"
+            placeholder="e.g. RRS4A91B2"
+            required
+          />
+          <button type="submit" class="brown-button">View Photos</button>
+        </form>
+      </section>
+
+      <div
+        id="guest-status-banner"
+        class="booking-feedback"
+        role="status"
+        aria-live="polite"
+      ></div>
+
+      <section id="guest-gallery-meta" class="gallery-controls hidden">
+        <div class="gallery-meta-bar">
+          <div>
+            <h2 id="guest-album-title">Wedding Photos</h2>
+            <p id="guest-photo-count" class="gallery-meta-text"></p>
+          </div>
+          <div class="gallery-retention-pill" id="guest-expiry-pill">
+            <i class="fa-regular fa-clock"></i>
+            <span id="guest-expiry-text">Active</span>
+          </div>
+        </div>
+      </section>
+
+      <section id="guest-photos-grid" class="gallery-media-grid"></section>
+    </main>
+
+    <div
+      id="gallery-lightbox"
+      class="gallery-lightbox hidden"
+      role="dialog"
+      aria-modal="true"
+    >
+      <button
+        type="button"
+        id="lightbox-close"
+        class="lightbox-close"
+        aria-label="Close preview"
+      >
+        &times;
+      </button>
+      <button
+        type="button"
+        id="lightbox-prev"
+        class="lightbox-nav prev"
+        aria-label="Previous photo"
+      >
+        <i class="fa-solid fa-chevron-left"></i>
+      </button>
+      <div class="lightbox-stage">
+        <div id="lightbox-media-wrapper" class="lightbox-media-wrapper"></div>
+        <div class="lightbox-footer">
+          <span id="lightbox-filename"></span>
+          <a
+            id="lightbox-download"
+            href="#"
+            download
+            target="_blank"
+            rel="noopener noreferrer"
+            class="brown-button lightbox-download-btn"
+          >
+            <i class="fa-solid fa-download"></i> Download Photo
+          </a>
+        </div>
+      </div>
+      <button
+        type="button"
+        id="lightbox-next"
+        class="lightbox-nav next"
+        aria-label="Next photo"
+      >
+        <i class="fa-solid fa-chevron-right"></i>
+      </button>
+    </div>
+
+    <footer class="footer">
+      <p>&copy; 2026 Radha Rani Studio. All rights reserved.</p>
+    </footer>
+
+    <script src="guestGallery.js"></script>
+  </body>
+</html>

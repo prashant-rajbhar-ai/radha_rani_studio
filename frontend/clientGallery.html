@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -22,7 +22,10 @@
       <div class="gallery-topbar-inner">
         <a href="index.html" class="gallery-brand">Radha Rani Studio</a>
         <div class="gallery-topbar-actions">
-          <span id="gallery-client-badge" class="gallery-client-badge hidden"></span>
+          <span
+            id="gallery-client-badge"
+            class="gallery-client-badge hidden"
+          ></span>
           <a href="index.html" class="brown-button gallery-back-btn">
             <i class="fa-solid fa-arrow-left"></i> Back to Home
           </a>
@@ -79,7 +82,11 @@
         <div class="gallery-toolbar">
           <div id="gallery-album-switcher" class="gallery-album-switcher"></div>
           <div class="gallery-filter-tabs" role="tablist">
-            <button type="button" class="filter-tab is-active" data-filter="all">
+            <button
+              type="button"
+              class="filter-tab is-active"
+              data-filter="all"
+            >
               All Media
             </button>
             <button type="button" class="filter-tab" data-filter="image">
@@ -87,6 +94,9 @@
             </button>
             <button type="button" class="filter-tab" data-filter="video">
               Videos
+            </button>
+            <button type="button" class="filter-tab" data-filter="reels">
+              Reels
             </button>
           </div>
         </div>
@@ -97,11 +107,26 @@
     </main>
 
     <!-- Fullscreen Lightbox Modal -->
-    <div id="gallery-lightbox" class="gallery-lightbox hidden" role="dialog" aria-modal="true">
-      <button type="button" id="lightbox-close" class="lightbox-close" aria-label="Close preview">
+    <div
+      id="gallery-lightbox"
+      class="gallery-lightbox hidden"
+      role="dialog"
+      aria-modal="true"
+    >
+      <button
+        type="button"
+        id="lightbox-close"
+        class="lightbox-close"
+        aria-label="Close preview"
+      >
         &times;
       </button>
-      <button type="button" id="lightbox-prev" class="lightbox-nav prev" aria-label="Previous item">
+      <button
+        type="button"
+        id="lightbox-prev"
+        class="lightbox-nav prev"
+        aria-label="Previous item"
+      >
         <i class="fa-solid fa-chevron-left"></i>
       </button>
       <div class="lightbox-stage">
@@ -120,7 +145,12 @@
           </a>
         </div>
       </div>
-      <button type="button" id="lightbox-next" class="lightbox-nav next" aria-label="Next item">
+      <button
+        type="button"
+        id="lightbox-next"
+        class="lightbox-nav next"
+        aria-label="Next item"
+      >
         <i class="fa-solid fa-chevron-right"></i>
       </button>
     </div>

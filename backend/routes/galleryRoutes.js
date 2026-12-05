@@ -1,153 +1,444 @@
+const crypto = require('crypto');
+const path = require('path');
 const express = require('express');
-const Gallery = require('../models/galleryModel');
 const {
-  computeExpiresAt,
-  getSignedReadUrl,
-  getSignedUploadUrl,
-} = require('../services/gcsGalleryService');
+  S3Client,
+  ListObjectsV2Command,
+  GetObjectCommand,
+  PutObjectCommand,
+  DeleteObjectsCommand,
+} = require('@aws-sdk/client-s3');
+const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
+const Booking = require('../models/bookingModel');
+const { protect, restrictTo } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 
-// POST /api/v1/galleries - Create a 3- or 6-month client gallery
-router.post('/', async (req, res, next) => {
-  try {
-    const clientEmail = String(req.body.clientEmail || '')
-      .trim()
-      .toLowerCase();
-    const clientName = String(req.body.clientName || '').trim();
-    const title = String(req.body.title || '').trim();
-    const retentionMonths = Number(req.body.retentionMonths) === 6 ? 6 : 3;
-
-    if (!clientEmail || !title) {
-      return res.status(400).json({
-        status: 'fail',
-        message: 'Client email and gallery title are required.',
-      });
-    }
-
-    const gallery = await Gallery.create({
-      clientEmail,
-      clientName,
-      bookingId: req.body.bookingId || undefined,
-      title,
-      retentionMonths,
-      expiresAt: computeExpiresAt(retentionMonths),
-      status: 'active',
-      items: Array.isArray(req.body.items) ? req.body.items : [],
-    });
-
-    res.status(201).json({
-      status: 'success',
-      data: { gallery },
-    });
-  } catch (err) {
-    next(err);
-  }
+const r2Client = new S3Client({
+  region: 'auto',
+  endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+  credentials: {
+    accessKeyId: process.env.R2_ACCESS_KEY_ID,
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
+  },
 });
 
-// POST /api/v1/galleries/:id/upload-url - Generate a v4 signed upload URL for GCS
-router.post('/:id/upload-url', async (req, res, next) => {
-  try {
-    const gallery = await Gallery.findById(req.params.id);
-    if (!gallery) {
-      return res
-        .status(404)
-        .json({ status: 'fail', message: 'Gallery not found.' });
-    }
+const BUCKET =
+  process.env.R2_CLIENT_GALLERY_BUCKET || 'radha-rani-client-galleries';
+const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.avif']);
+const VIDEO_EXTS = new Set(['.mp4', '.mov', '.webm', '.mkv', '.m4v']);
+const ALLOWED_ALBUMS = new Set(['photos', 'videos', 'reels']);
 
-    if (gallery.isExpired()) {
-      return res.status(410).json({
-        status: 'fail',
-        message: 'This gallery retention window has expired.',
-      });
-    }
-
-    const fileName = String(req.body.fileName || '').trim();
-    const contentType = String(req.body.contentType || '').trim();
-    const mediaType = req.body.mediaType === 'video' ? 'video' : 'image';
-
-    if (!fileName || !contentType) {
-      return res.status(400).json({
-        status: 'fail',
-        message: 'fileName and contentType are required.',
-      });
-    }
-
-    const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const objectKey = `galleries/${gallery._id}/${Date.now()}-${safeName}`;
-    const uploadUrl = await getSignedUploadUrl(objectKey, contentType);
-
-    gallery.items.push({
-      key: objectKey,
-      fileName,
-      mediaType,
-      contentType,
-      sizeBytes: Number(req.body.sizeBytes) || 0,
-    });
-    await gallery.save();
-
-    res.status(200).json({
-      status: 'success',
-      data: { uploadUrl, objectKey, gallery },
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// GET /api/v1/galleries/client?email=... - Fetch active galleries with signed read URLs
-router.get('/client', async (req, res, next) => {
-  try {
-    const clientEmail = String(req.query.email || '')
+function getBookingGalleryPrefix(booking) {
+  if (
+    booking.galleryFolderPrefix &&
+    String(booking.galleryFolderPrefix).trim()
+  ) {
+    return `${String(booking.galleryFolderPrefix)
       .trim()
-      .toLowerCase();
-    if (!clientEmail) {
-      return res.status(400).json({
-        status: 'fail',
-        message: 'Client email is required.',
-      });
-    }
+      .replace(/^\/+|\/+$/g, '')}/`;
+  }
+  const refDate = booking.eventDate
+    ? new Date(booking.eventDate)
+    : new Date(booking.createdAt || Date.now());
+  const year = Number.isNaN(refDate.getTime())
+    ? '2026'
+    : String(refDate.getFullYear());
+  return `weddings/${year}/${String(booking._id)}/`;
+}
 
-    const now = new Date();
-    const galleries = await Gallery.find({
-      clientEmail,
-      status: 'active',
-      expiresAt: { $gt: now },
-    }).sort({ createdAt: -1 });
+function getEffectiveCloudExpiry(booking) {
+  if (booking.cloudExpiresAt) {
+    return new Date(booking.cloudExpiresAt);
+  }
+  const days = Number(booking.cloudRetentionDays || 90);
+  const anchor = booking.galleryPublishedAt
+    ? new Date(booking.galleryPublishedAt)
+    : booking.eventDate
+      ? new Date(booking.eventDate)
+      : new Date(booking.createdAt || Date.now());
+  return new Date(anchor.getTime() + days * 24 * 60 * 60 * 1000);
+}
 
-    const hydratedGalleries = await Promise.all(
-      galleries.map(async gallery => {
-        const itemsWithUrls = await Promise.all(
-          (gallery.items || []).map(async item => ({
-            key: item.key,
-            fileName: item.fileName,
-            mediaType: item.mediaType,
-            contentType: item.contentType,
-            sizeBytes: item.sizeBytes,
-            signedUrl: await getSignedReadUrl(item.key),
-          })),
-        );
+async function listSignedAlbum(prefix, albumName, expiresIn = 3600) {
+  const response = await r2Client.send(
+    new ListObjectsV2Command({
+      Bucket: BUCKET,
+      Prefix: prefix,
+    }),
+  );
 
-        return {
-          _id: gallery._id,
-          title: gallery.title,
-          clientName: gallery.clientName,
-          retentionMonths: gallery.retentionMonths,
-          expiresAt: gallery.expiresAt,
-          createdAt: gallery.createdAt,
-          items: itemsWithUrls,
-        };
+  const files = (response.Contents || []).filter(
+    obj => obj.Key && !obj.Key.endsWith('/') && (obj.Size || 0) > 0,
+  );
+
+  return Promise.all(
+    files.map(async obj => {
+      const fileName = path.basename(obj.Key);
+      const ext = path.extname(fileName).toLowerCase();
+      const mediaType = VIDEO_EXTS.has(ext) ? 'video' : 'image';
+
+      const [previewUrl, downloadUrl] = await Promise.all([
+        getSignedUrl(
+          r2Client,
+          new GetObjectCommand({ Bucket: BUCKET, Key: obj.Key }),
+          { expiresIn },
+        ),
+        getSignedUrl(
+          r2Client,
+          new GetObjectCommand({
+            Bucket: BUCKET,
+            Key: obj.Key,
+            ResponseContentDisposition: `attachment; filename="${fileName.replace(/"/g, '')}"`,
+          }),
+          { expiresIn },
+        ),
+      ]);
+
+      return {
+        key: obj.Key,
+        fileName,
+        mediaType,
+        album: albumName, // "photos" | "videos" | "reels"
+        sizeBytes: obj.Size || 0,
+        previewUrl,
+        downloadUrl,
+      };
+    }),
+  );
+}
+
+async function deletePrefixFromR2(prefix) {
+  let continuationToken;
+  do {
+    const listed = await r2Client.send(
+      new ListObjectsV2Command({
+        Bucket: BUCKET,
+        Prefix: prefix,
+        ContinuationToken: continuationToken,
       }),
     );
+    const keys = (listed.Contents || []).map(item => item.Key).filter(Boolean);
+    if (keys.length > 0) {
+      await r2Client.send(
+        new DeleteObjectsCommand({
+          Bucket: BUCKET,
+          Delete: {
+            Objects: keys.map(Key => ({ Key })),
+            Quiet: true,
+          },
+        }),
+      );
+    }
+    continuationToken = listed.IsTruncated
+      ? listed.NextContinuationToken
+      : undefined;
+  } while (continuationToken);
+}
 
-    res.status(200).json({
+// 1. Guest photo-only endpoint (after client approval, for 15-30 days)
+router.get('/guest/:code', async (req, res) => {
+  try {
+    const code = String(req.params.code || '')
+      .trim()
+      .toUpperCase();
+    if (!code) {
+      return res
+        .status(400)
+        .json({ status: 'fail', message: 'Gallery code is required.' });
+    }
+
+    const booking = await Booking.findOne({ guestAccessCode: code }).populate(
+      'package',
+      'name',
+    );
+    if (!booking) {
+      return res
+        .status(404)
+        .json({ status: 'fail', message: 'Invalid gallery code.' });
+    }
+
+    if (!booking.guestAccessApproved) {
+      return res.status(403).json({
+        status: 'fail',
+        reason: 'not_approved',
+        message: 'Guest photo sharing has not been enabled for this event yet.',
+      });
+    }
+
+    const now = Date.now();
+    const expiresMs = booking.guestAccessExpiresAt
+      ? new Date(booking.guestAccessExpiresAt).getTime()
+      : 0;
+
+    if (!expiresMs || now > expiresMs) {
+      return res.status(403).json({
+        status: 'fail',
+        reason: 'expired',
+        message:
+          'The guest photo window has ended. This gallery is now private to the client.',
+      });
+    }
+
+    const basePrefix = getBookingGalleryPrefix(booking);
+    const allPhotos = await listSignedAlbum(
+      `${basePrefix}photos/`,
+      'photos',
+      3600,
+    );
+    const photosOnly = allPhotos.filter(item => {
+      const ext = path.extname(item.fileName).toLowerCase();
+      return item.mediaType === 'image' && IMAGE_EXTS.has(ext);
+    });
+
+    return res.status(200).json({
       status: 'success',
-      results: hydratedGalleries.length,
-      data: { galleries: hydratedGalleries },
+      data: {
+        title: booking.package?.name
+          ? `${booking.package.name} — Guest Photos`
+          : 'Wedding Guest Photos',
+        guestAccessExpiresAt: booking.guestAccessExpiresAt,
+        daysRemaining: Math.max(0, Math.ceil((expiresMs - now) / 86400000)),
+        photos: photosOnly,
+      },
     });
   } catch (err) {
-    next(err);
+    console.error('Error loading guest gallery:', err);
+    return res
+      .status(500)
+      .json({ status: 'error', message: 'Could not load guest gallery.' });
   }
 });
+
+// 2. Client-only gallery endpoint (photos + videos + reels for client's chosen retention period)
+router.get('/client', async (req, res) => {
+  try {
+    const email = String(req.query.email || '')
+      .trim()
+      .toLowerCase();
+    if (!email) {
+      return res
+        .status(400)
+        .json({ status: 'fail', message: 'Email is required.' });
+    }
+
+    const escapedEmail = email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const bookings = await Booking.find({
+      'clientDetails.email': new RegExp(`^${escapedEmail}$`, 'i'),
+      paymentStatus: { $in: ['partially_paid', 'paid'] },
+    })
+      .populate('package', 'name')
+      .sort({ eventDate: -1 });
+
+    const galleries = [];
+
+    for (const booking of bookings) {
+      const retentionDays = Number(booking.cloudRetentionDays || 90);
+      const retentionMonths = Math.max(1, Math.round(retentionDays / 30));
+      const expiresAt = getEffectiveCloudExpiry(booking);
+
+      if (Date.now() > expiresAt.getTime()) continue;
+
+      const basePrefix = getBookingGalleryPrefix(booking);
+      const [photos, videos, reels] = await Promise.all([
+        listSignedAlbum(`${basePrefix}photos/`, 'photos', 3600),
+        listSignedAlbum(`${basePrefix}videos/`, 'videos', 3600),
+        listSignedAlbum(`${basePrefix}reels/`, 'reels', 3600),
+      ]);
+
+      galleries.push({
+        bookingId: String(booking._id),
+        folderPrefix: basePrefix,
+        title: booking.package?.name || 'Wedding Gallery',
+        clientName: booking.clientDetails?.name || '',
+        guestAccessCode: booking.guestAccessCode || '',
+        guestAccessApproved: Boolean(booking.guestAccessApproved),
+        guestAccessDays: booking.guestAccessDays || 15,
+        guestAccessExpiresAt: booking.guestAccessExpiresAt || null,
+        retentionDays,
+        retentionMonths,
+        expiresAt,
+        items: [...photos, ...videos, ...reels],
+      });
+    }
+
+    return res.status(200).json({ status: 'success', data: { galleries } });
+  } catch (err) {
+    console.error('Error loading client gallery:', err);
+    return res
+      .status(500)
+      .json({ status: 'error', message: 'Could not load client gallery.' });
+  }
+});
+
+// 3. Admin presigned upload URL into photos/, videos/, or reels/
+router.post(
+  '/admin/:bookingId/upload-url',
+  protect,
+  restrictTo('admin'),
+  async (req, res) => {
+    try {
+      const booking = await Booking.findById(req.params.bookingId);
+      if (!booking) {
+        return res
+          .status(404)
+          .json({ status: 'fail', message: 'Booking not found.' });
+      }
+
+      const album = ALLOWED_ALBUMS.has(
+        String(req.body.album || '').toLowerCase(),
+      )
+        ? String(req.body.album).toLowerCase()
+        : 'photos';
+      const fileName = String(req.body.fileName || '').trim();
+      const contentType =
+        String(req.body.contentType || '').trim() || 'application/octet-stream';
+
+      if (!fileName) {
+        return res
+          .status(400)
+          .json({ status: 'fail', message: 'fileName is required.' });
+      }
+
+      const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const basePrefix = getBookingGalleryPrefix(booking);
+      const objectKey = `${basePrefix}${album}/${Date.now()}-${safeName}`;
+
+      const uploadUrl = await getSignedUrl(
+        r2Client,
+        new PutObjectCommand({
+          Bucket: BUCKET,
+          Key: objectKey,
+          ContentType: contentType,
+        }),
+        { expiresIn: 900 },
+      );
+
+      return res.status(200).json({
+        status: 'success',
+        data: { uploadUrl, objectKey, album },
+      });
+    } catch (err) {
+      console.error('Error creating R2 upload URL:', err);
+      return res
+        .status(500)
+        .json({ status: 'error', message: 'Could not create upload URL.' });
+    }
+  },
+);
+
+// 4. Admin endpoint: publish gallery with client's retention days & toggle 15/30-day guest access
+router.patch(
+  '/admin/:bookingId/guest-access',
+  protect,
+  restrictTo('admin'),
+  async (req, res) => {
+    try {
+      const booking = await Booking.findById(req.params.bookingId);
+      if (!booking) {
+        return res
+          .status(404)
+          .json({ status: 'fail', message: 'Booking not found.' });
+      }
+
+      if (typeof req.body.folderPrefix === 'string') {
+        booking.galleryFolderPrefix = req.body.folderPrefix.trim();
+      }
+
+      if (req.body.cloudRetentionDays !== undefined) {
+        const chosenDays = Number(req.body.cloudRetentionDays);
+        if ([30, 90, 180, 365].includes(chosenDays)) {
+          booking.cloudRetentionDays = chosenDays;
+        }
+      }
+
+      if (req.body.publishGallery) {
+        const now = new Date();
+        booking.galleryPublishedAt = now;
+        booking.cloudExpiresAt = new Date(
+          now.getTime() +
+            Number(booking.cloudRetentionDays || 90) * 24 * 60 * 60 * 1000,
+        );
+      }
+
+      if (req.body.approved !== undefined) {
+        const approved = Boolean(req.body.approved);
+        const days = Number(req.body.days) === 30 ? 30 : 15;
+
+        if (!booking.guestAccessCode) {
+          booking.guestAccessCode = `RRS${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+        }
+
+        booking.guestAccessApproved = approved;
+        booking.guestAccessDays = days;
+        booking.guestAccessExpiresAt = approved
+          ? new Date(Date.now() + days * 24 * 60 * 60 * 1000)
+          : null;
+      }
+
+      await booking.save();
+
+      return res.status(200).json({
+        status: 'success',
+        data: {
+          bookingId: String(booking._id),
+          folderPrefix: getBookingGalleryPrefix(booking),
+          cloudRetentionDays: booking.cloudRetentionDays || 90,
+          cloudExpiresAt: getEffectiveCloudExpiry(booking),
+          guestAccessCode: booking.guestAccessCode || '',
+          guestAccessApproved: Boolean(booking.guestAccessApproved),
+          guestAccessDays: booking.guestAccessDays || 15,
+          guestAccessExpiresAt: booking.guestAccessExpiresAt || null,
+          guestUrl: booking.guestAccessCode
+            ? `https://radharanistudio.in/guestGallery.html?code=${booking.guestAccessCode}`
+            : '',
+        },
+      });
+    } catch (err) {
+      console.error('Error updating gallery settings:', err);
+      return res
+        .status(500)
+        .json({
+          status: 'error',
+          message: 'Could not update gallery settings.',
+        });
+    }
+  },
+);
+
+// 5. Admin cleanup endpoint for expired R2 folders
+router.post(
+  '/admin/cleanup-expired',
+  protect,
+  restrictTo('admin'),
+  async (req, res) => {
+    try {
+      const now = new Date();
+      const candidates = await Booking.find({
+        paymentStatus: { $in: ['partially_paid', 'paid'] },
+      });
+
+      const deletedPrefixes = [];
+      for (const booking of candidates) {
+        const expiresAt = getEffectiveCloudExpiry(booking);
+        if (now > expiresAt) {
+          const prefix = getBookingGalleryPrefix(booking);
+          await deletePrefixFromR2(prefix);
+          deletedPrefixes.push(prefix);
+        }
+      }
+
+      return res.status(200).json({
+        status: 'success',
+        data: { deletedCount: deletedPrefixes.length, deletedPrefixes },
+      });
+    } catch (err) {
+      console.error('Cleanup error:', err);
+      return res
+        .status(500)
+        .json({ status: 'error', message: 'Cleanup failed.' });
+    }
+  },
+);
 
 module.exports = router;
