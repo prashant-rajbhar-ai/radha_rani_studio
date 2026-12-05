@@ -237,16 +237,31 @@ async function handleLoginSubmit(e) {
   if (!email || !password) return;
   showStatus("Verifying your email and password...", "info");
 
+  const endpoints = [`${API_BASE}/users/login`, `${API_BASE}/auth/login`];
+
   try {
-    const res = await fetch(LOGIN_API_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ email, password }),
-    });
-    const payload = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(payload.message || "Invalid email or password.");
+    let payload = {};
+    let lastError = "Invalid email or password.";
+    let loggedIn = false;
+
+    for (const url of endpoints) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ email, password }),
+      });
+      payload = await res.json().catch(() => ({}));
+      if (res.ok) {
+        loggedIn = true;
+        break;
+      }
+      lastError = payload.message || lastError;
+      if (res.status !== 404) break;
+    }
+
+    if (!loggedIn) {
+      throw new Error(lastError);
     }
 
     const token =
@@ -261,7 +276,12 @@ async function handleLoginSubmit(e) {
     await loadGalleriesWithAuth(token, user.email || email);
   } catch (err) {
     lookupCard.classList.remove("hidden");
-    showStatus(err.message, "error");
+    showStatus(
+      err.message === "Failed to fetch"
+        ? "Could not reach the server. Please check if Render is awake or check your login route."
+        : err.message,
+      "error",
+    );
   }
 }
 
