@@ -26,8 +26,7 @@
     logo.crossOrigin = "anonymous";
 
     try {
-      logo.src =
-        "https://media.radharanistudio.in/images/favicon-transparent.png";
+      logo.src = `https://media.radharanistudio.in/images/favicon-transparent.png?v=${Date.now()}`;
 
       // Wait until the image is fully decoded.
       await logo.decode();
