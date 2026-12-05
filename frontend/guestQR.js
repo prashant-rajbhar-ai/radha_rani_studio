@@ -21,19 +21,16 @@
     });
 
     // Add the existing Radha Rani Studio favicon in the centre.
-    const logo = new Image();
 
-    // Required when drawing an external image onto a canvas.
+    const logo = new Image();
     logo.crossOrigin = "anonymous";
 
-    logo.src =
-      "https://media.radharanistudio.in/images/favicon-transparent.png";
-
     try {
-      await new Promise((resolve, reject) => {
-        logo.onload = resolve;
-        logo.onerror = reject;
-      });
+      logo.src =
+        "https://media.radharanistudio.in/images/favicon-transparent.png";
+
+      // Wait until the image is fully decoded.
+      await logo.decode();
 
       const ctx = canvas.getContext("2d");
       const center = canvas.width / 2;
@@ -41,7 +38,6 @@
       const backgroundSize = canvas.width * 0.23;
       const logoSize = canvas.width * 0.17;
 
-      // White background protects QR readability.
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(
         center - backgroundSize / 2,
@@ -58,10 +54,7 @@
         logoSize,
       );
     } catch (error) {
-      console.warn(
-        "Studio logo could not be loaded. Generating QR without logo.",
-        error,
-      );
+      console.warn("Studio logo could not be loaded:", error);
     }
 
     const safeName = String(label)
