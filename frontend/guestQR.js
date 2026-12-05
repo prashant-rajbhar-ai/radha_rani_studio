@@ -59,6 +59,8 @@
       );
     }
 
+
+    
     const safeName = String(label)
       .normalize("NFKD")
       .replace(/[^a-z0-9]+/gi, "-")
