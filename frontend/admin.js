@@ -1515,6 +1515,26 @@
         guestBtn.textContent = "Preparing QR...";
 
         try {
+          // CASE 1: Guest sharing is already active.
+          // Download directly without another API request.
+          if (booking.guestAccessApproved && booking.guestAccessCode) {
+            const guestUrl = new URL(
+              "/guestGallery.html",
+              window.location.origin,
+            );
+
+            guestUrl.searchParams.set("code", booking.guestAccessCode);
+
+            await window.downloadGuestQrPng(
+              guestUrl.toString(),
+              booking.clientDetails?.name || "Wedding",
+            );
+
+            setFeedback("Guest QR download initiated successfully.");
+            return;
+          }
+
+          // CASE 2: Guest sharing has not been activated.
           const result = await api(
             `/galleries/admin/${encodeURIComponent(booking._id)}/guest-access`,
             {
@@ -1522,39 +1542,30 @@
               body: JSON.stringify({
                 approved: true,
                 days: 15,
-
-                // Publish only once; do not reset client cloud retention.
                 publishGallery: !booking.galleryPublishedAt,
               }),
             },
           );
 
-          const guestUrl = result.data?.guestUrl || "";
+          const code = result.data?.guestAccessCode;
 
-          if (!guestUrl) {
-            throw new Error("Guest gallery URL was not returned.");
+          if (!code) {
+            throw new Error(
+              "Guest access code was not returned by the server.",
+            );
           }
 
-          // Copy the guest gallery link.
-          if (navigator.clipboard?.writeText) {
-            await navigator.clipboard.writeText(guestUrl).catch(() => {});
-          }
-
-          // Generate and download the wedding-specific QR.
-          await window.downloadGuestQrPng(
-            guestUrl,
-            booking.clientDetails?.name || "Wedding",
-          );
-
-          const expiry = result.data?.guestAccessExpiresAt;
+          // Update local booking data.
+          booking.guestAccessApproved = true;
+          booking.guestAccessCode = code;
+          booking.guestAccessExpiresAt = result.data.guestAccessExpiresAt;
 
           setFeedback(
-            `Guest gallery activated. QR downloaded. Access expires on ${date(expiry)}. Link: ${guestUrl}`,
+            `Guest sharing activated successfully. Click Download Guest QR to download. Expiry: ${date(booking.guestAccessExpiresAt)}.`,
           );
-
-          await loadBookings();
         } catch (err) {
-          setFeedback(err.message);
+          setFeedback(`QR error: ${err.message}`);
+          console.error("Guest QR error:", err);
         } finally {
           guestBtn.disabled = false;
           guestBtn.textContent = booking.guestAccessApproved
@@ -1563,7 +1574,6 @@
         }
       });
 
-     
       actionStack.append(guestBtn);
 
       // Append actions to the Actions table cell.
@@ -1572,7 +1582,6 @@
       // Append the completed booking row to the table.
       row.append(actionCell);
       tbody.append(row);
-
     });
   }
 
