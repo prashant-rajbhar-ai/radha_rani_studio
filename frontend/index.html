@@ -2213,8 +2213,7 @@
             </div>
             <p class="travel-explanation hidden" id="travel-explanation"></p>
           </div>
-  
-          
+
           <fieldset id="cloud-plan-section" class="payment-choice-panel hidden">
             <legend>
               Cloud Gallery &amp; QR Card Option (Standard &amp; Premium)
@@ -2272,6 +2271,33 @@
                 <small
                   >365-day client archive + 15-day guest QR photo access + 100
                   printed QR cards.</small
+                >
+              </span>
+            </label>
+          </fieldset>
+          <fieldset class="payment-choice-panel">
+            <legend>Choose your payment option</legend>
+            <label class="payment-choice-option">
+              <input
+                type="radio"
+                name="paymentChoice"
+                value="advance"
+                checked
+              />
+              <span>
+                <strong>Pay 10% booking advance</strong>
+                <small id="payment-choice-advance-note"
+                  >Pay 10% now and the remaining 90% later.</small
+                >
+              </span>
+            </label>
+            <label class="payment-choice-option">
+              <input type="radio" name="paymentChoice" value="full" />
+              <span>
+                <strong>Pay full booking amount</strong>
+                <small id="payment-choice-full-note"
+                  >Pay 100% now. No balance will remain after successful
+                  verification.</small
                 >
               </span>
             </label>
