@@ -1563,7 +1563,16 @@
         }
       });
 
+     
       actionStack.append(guestBtn);
+
+      // Append actions to the Actions table cell.
+      actionCell.append(actionStack);
+
+      // Append the completed booking row to the table.
+      row.append(actionCell);
+      tbody.append(row);
+
     });
   }
 
