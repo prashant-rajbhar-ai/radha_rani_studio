@@ -1458,9 +1458,53 @@ footer {
 }
 
 @media (max-width: 760px) {
+  #whatsapp-inbox-modal {
+    padding: 0;
+    overflow: hidden;
+  }
+  .wa-modal-dialog {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: 0;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .wa-modal-header {
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+    flex: 0 0 auto;
+  }
+  .wa-modal-header .eyebrow,
+  .wa-modal-header .muted {
+    display: none;
+  }
+  .wa-modal-header h2 {
+    font-size: 20px;
+    margin: 0;
+    line-height: 1.2;
+  }
+  .wa-header-actions {
+    flex: 0 0 auto;
+  }
+  #wa-refresh-btn {
+    height: 34px;
+    padding: 0 10px;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
   .wa-inbox-layout {
     grid-template-columns: 1fr;
-    height: min(72vh, 560px);
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
   }
   .wa-inbox-layout .wa-thread-pane {
     display: none;
@@ -1471,9 +1515,55 @@ footer {
   .wa-inbox-layout.is-thread-open .wa-thread-pane {
     display: flex;
   }
+  .wa-thread-header {
+    flex-wrap: wrap;
+    padding: 10px;
+    gap: 8px;
+  }
+  .wa-thread-header > div {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .wa-thread-header strong {
+    font-size: 13.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .wa-back-btn {
     display: inline-flex !important;
-    height: 30px;
-    padding: 0 9px;
+    align-items: center;
+    height: 32px;
+    padding: 0 10px;
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+  .wa-window-pill {
+    font-size: 10px;
+    padding: 3px 8px;
+  }
+  .wa-messages {
+    padding: 10px;
+  }
+  .wa-bubble {
+    max-width: 86%;
+    font-size: 13px;
+  }
+  .wa-composer {
+    padding: 8px 10px max(8px, env(safe-area-inset-bottom));
+    align-items: flex-end;
+  }
+  .wa-composer textarea,
+  .wa-sidebar input {
+    font-size: 16px;
+  }
+  .wa-composer textarea {
+    min-height: 40px;
+    padding: 8px 10px;
+  }
+  .wa-send-btn {
+    min-width: 70px;
+    height: 40px !important;
+    padding: 0 12px;
   }
 }
