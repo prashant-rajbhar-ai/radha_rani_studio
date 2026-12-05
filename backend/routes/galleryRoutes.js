@@ -58,6 +58,56 @@ function getBookingGalleryPrefix(booking) {
   return `weddings/${year}/${String(booking._id)}/`;
 }
 
+function getIndiaDateKey(value) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return null;
+
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+
+  const get = type => parts.find(part => part.type === type)?.value;
+
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+function getGuestAccessExpiryFromWeddingDate(booking) {
+  const scheduledEvents = (
+    Array.isArray(booking.eventSchedule) ? booking.eventSchedule : []
+  )
+    .filter(event => /^\d{4}-\d{2}-\d{2}$/.test(String(event.dateKey || '')))
+    .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+
+  // Prefer the actual Wedding date for multi-day bookings.
+  const weddingEvent = scheduledEvents.find(event =>
+    /wedding/i.test(String(event.eventLabel || '')),
+  );
+
+  // Fallback: final scheduled event, then legacy eventDate.
+  const weddingDateKey =
+    weddingEvent?.dateKey ||
+    scheduledEvents[scheduledEvents.length - 1]?.dateKey ||
+    booking.eventDateKey ||
+    getIndiaDateKey(booking.eventDate);
+
+  if (!weddingDateKey || !/^\d{4}-\d{2}-\d{2}$/.test(weddingDateKey)) {
+    throw new Error('A valid wedding date is required for guest sharing.');
+  }
+
+  const [year, month, day] = weddingDateKey.split('-').map(Number);
+
+  // Expire at the end of the 15th day after the wedding, in IST.
+  const expiryDate = new Date(Date.UTC(year, month - 1, day + 15));
+
+  const expiryDateKey = expiryDate.toISOString().slice(0, 10);
+
+  return new Date(`${expiryDateKey}T23:59:59.999+05:30`);
+}
+
 function getEffectiveCloudExpiry(booking) {
   if (booking.cloudExpiresAt) {
     return new Date(booking.cloudExpiresAt);
@@ -418,6 +468,7 @@ router.patch(
 
       if (req.body.approved !== undefined) {
         const approved = Boolean(req.body.approved);
+
         if (approved && effectiveDays < 90) {
           return res.status(400).json({
             status: 'fail',
@@ -427,15 +478,33 @@ router.patch(
         }
 
         const days = approved ? 15 : 0;
-        if (approved && !booking.guestAccessCode) {
-          booking.guestAccessCode = `RRS${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+        let guestExpiry = null;
+
+        if (approved) {
+          try {
+            guestExpiry = getGuestAccessExpiryFromWeddingDate(booking);
+          } catch (error) {
+            return res.status(400).json({
+              status: 'fail',
+              message: error.message,
+            });
+          }
+
+          if (guestExpiry.getTime() <= Date.now()) {
+            return res.status(400).json({
+              status: 'fail',
+              message: 'The 15-day guest sharing period has already ended.',
+            });
+          }
+
+          if (!booking.guestAccessCode) {
+            booking.guestAccessCode = `RRS${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+          }
         }
 
         booking.guestAccessApproved = approved;
         booking.guestAccessDays = days;
-        booking.guestAccessExpiresAt = approved
-          ? new Date(Date.now() + days * 24 * 60 * 60 * 1000)
-          : null;
+        booking.guestAccessExpiresAt = guestExpiry;
       }
 
       await booking.save();
