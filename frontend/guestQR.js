@@ -22,7 +22,12 @@
 
     // Add the existing Radha Rani Studio favicon in the centre.
     const logo = new Image();
-    logo.src = `${new URL("images/favicon-transparent.png", window.location.href).href}?v=2`;
+
+    // Required when drawing an external image onto a canvas.
+    logo.crossOrigin = "anonymous";
+
+    logo.src =
+      "https://media.radharanistudio.in/images/favicon-transparent.png";
 
     try {
       await new Promise((resolve, reject) => {
@@ -59,8 +64,6 @@
       );
     }
 
-
-    
     const safeName = String(label)
       .normalize("NFKD")
       .replace(/[^a-z0-9]+/gi, "-")
