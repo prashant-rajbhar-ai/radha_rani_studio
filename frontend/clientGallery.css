@@ -254,9 +254,7 @@
   overflow: hidden;
   background-color: var(--bg-white);
   box-shadow: rgba(0, 0, 0, 0.18) 0px 3px 8px;
-  transition:
-    transform 0.2s ease,
-    box-shadow 0.2s ease;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
 .media-card:hover {
@@ -424,36 +422,33 @@
 }
 
 @media only screen and (max-width: 840px) {
-  html,
-  body {
-    max-width: 100%;
-    overflow-x: hidden;
-  }
-
   .gallery-topbar {
-    width: 100%;
+    position: sticky;
+    top: 0;
     left: 0;
     right: 0;
-  }
-
-  .gallery-topbar-inner {
     width: 100%;
     max-width: 100%;
-    padding: 14px 16px;
-    gap: 10px;
   }
 
+  .gallery-topbar-inner,
   .gallery-page-container {
     width: 100%;
     max-width: 100%;
-    margin: 28px auto 64px;
-    padding: 0 16px;
+    min-width: 0;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .gallery-page-container {
+    margin: 24px auto 64px;
   }
 
   .gallery-brand {
     font-size: 1rem;
     line-height: 1.2;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .gallery-back-btn {
@@ -464,25 +459,32 @@
   }
 
   .gallery-hero-header h1 {
-    font-size: 1.55rem;
+    font-size: clamp(1.35rem, 6.5vw, 1.85rem);
     line-height: 1.2;
-    word-break: break-word;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 
   .gallery-subtitle {
     font-size: 0.9rem;
-    padding: 0 4px;
+    max-width: 100%;
   }
 
   .gallery-controls {
     padding: 16px;
-    overflow: hidden;
+    max-width: 100%;
+    min-width: 0;
   }
 
   .gallery-meta-bar {
     flex-direction: column;
     align-items: flex-start;
     gap: 10px;
+  }
+
+  .gallery-meta-bar > div {
+    min-width: 0;
+    max-width: 100%;
   }
 
   .gallery-retention-pill {
@@ -495,10 +497,19 @@
 
   .gallery-lookup-card {
     padding: 20px 16px;
+    max-width: 100%;
+    min-width: 0;
   }
 
   .gallery-lookup-form {
     flex-direction: column;
+  }
+
+  .gallery-lookup-form input,
+  .gallery-lookup-form button {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
   }
 
   .lightbox-nav {
