@@ -424,48 +424,73 @@
 }
 
 @media only screen and (max-width: 840px) {
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
   .gallery-topbar {
     width: 100%;
     left: 0;
     right: 0;
   }
 
-  .gallery-topbar-inner,
+  .gallery-topbar-inner {
+    width: 100%;
+    max-width: 100%;
+    padding: 14px 16px;
+    gap: 10px;
+  }
+
   .gallery-page-container {
     width: 100%;
     max-width: 100%;
-    padding-left: 16px;
-    padding-right: 16px;
+    margin: 28px auto 64px;
+    padding: 0 16px;
   }
 
   .gallery-brand {
-    font-size: 1.05rem;
+    font-size: 1rem;
     line-height: 1.2;
+    min-width: 0;
   }
 
   .gallery-back-btn {
-    padding: 7px 12px;
-    font-size: 0.78rem;
+    padding: 7px 11px;
+    font-size: 0.75rem;
     white-space: nowrap;
     flex-shrink: 0;
   }
 
+  .gallery-hero-header h1 {
+    font-size: 1.55rem;
+    line-height: 1.2;
+    word-break: break-word;
+  }
+
+  .gallery-subtitle {
+    font-size: 0.9rem;
+    padding: 0 4px;
+  }
+
   .gallery-controls {
-    padding: 18px 16px;
+    padding: 16px;
     overflow: hidden;
   }
 
   .gallery-meta-bar {
     flex-direction: column;
     align-items: flex-start;
+    gap: 10px;
   }
 
   .gallery-retention-pill {
     max-width: 100%;
     white-space: normal;
     line-height: 1.35;
-    border-radius: 14px;
-    font-size: 0.8rem;
+    border-radius: 12px;
+    font-size: 0.78rem;
   }
 
   .gallery-lookup-card {
