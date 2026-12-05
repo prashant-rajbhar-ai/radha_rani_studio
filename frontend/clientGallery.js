@@ -91,49 +91,6 @@ function renderAlbumSwitcher() {
   });
 }
 
-visibleItems = (gallery.items || []).filter((item) => {
-  if (activeMediaFilter === "all") return true;
-  if (activeMediaFilter === "reels") return item.album === "reels";
-  return item.mediaType === activeMediaFilter;
-});
-
-if (visibleItems.length === 0) {
-  mediaGrid.innerHTML = "";
-  showStatus("No photos, videos, or reels match this filter yet.", "info");
-  return;
-}
-
-clearStatus();
-mediaGrid.innerHTML = visibleItems
-  .map(
-    (item, idx) => `
-        <article class="media-card">
-          <button type="button" class="media-thumb-btn" data-item-index="${idx}">
-            ${
-              item.mediaType === "video"
-                ? `<video src="${item.previewUrl}" preload="metadata" muted></video>
-                   <span class="media-video-badge"><i class="fa-solid fa-play"></i> ${item.album === "reels" ? "Reel" : "Video"}</span>`
-                : `<img src="${item.previewUrl}" alt="${item.fileName}" loading="lazy" />`
-            }
-          </button>
-          <div class="media-card-footer">
-            <span class="media-filename" title="${item.fileName}">${item.fileName}</span>
-            <a
-              href="${item.downloadUrl}"
-              download="${item.fileName}"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="media-download-link"
-              title="Download ${item.fileName}"
-            >
-              <i class="fa-solid fa-download"></i>
-            </a>
-          </div>
-        </article>
-      `,
-  )
-  .join("");
-
 function renderActiveGallery() {
   const gallery = allGalleries[activeGalleryIndex];
   if (!gallery) return;
