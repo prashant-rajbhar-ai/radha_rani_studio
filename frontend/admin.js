@@ -24,14 +24,6 @@
     "November",
     "December",
   ];
-  const DEFAULT_PACKAGE_DAY_RULES = {
-    small: { includedDays: 1, extraDayRate: 0, maxDays: 1 },
-    basic: { includedDays: 1, extraDayRate: 0, maxDays: 1 },
-    standard: { includedDays: 4, extraDayRate: 0, maxDays: 4 },
-    premium: { includedDays: 4, extraDayRate: 0, maxDays: 4 },
-    default: { includedDays: 4, extraDayRate: 0, maxDays: 4 },
-  };
-
   const $ = (id) => document.getElementById(id);
   const loginPanel = $("login-panel");
   const dashboard = $("dashboard");
@@ -40,9 +32,9 @@
     pages: 1,
     bookings: [],
     packages: [],
+    managedPackages: [],
     offlineTravel: null,
     bookedDateKeys: new Set(),
-    packageDayRules: DEFAULT_PACKAGE_DAY_RULES,
     offlineSchedule: [],
     waConversations: [],
     waActiveId: "",
@@ -133,14 +125,15 @@
     return data;
   }
 
-  function getPackageDayRule(packageName = "") {
-    const lower = String(packageName).toLowerCase();
-    const rules = state.packageDayRules || DEFAULT_PACKAGE_DAY_RULES;
-    if (lower.includes("small") && rules.small) return rules.small;
-    if (lower.includes("basic") && rules.basic) return rules.basic;
-    if (lower.includes("standard") && rules.standard) return rules.standard;
-    if (lower.includes("premium") && rules.premium) return rules.premium;
-    return rules.default || DEFAULT_PACKAGE_DAY_RULES.default;
+  function getPackageDayRule(pkg) {
+    if (!pkg) return { includedDays: 1, extraDayRate: 0, maxDays: 4 };
+    const includedDays = Math.max(1, Number(pkg.includedDays) || 1);
+    const maxDays = Math.min(4, Math.max(1, Number(pkg.maxDays) || 4));
+    return {
+      includedDays: Math.min(includedDays, maxDays),
+      extraDayRate: Math.max(0, Number(pkg.extraDayRate) || 0),
+      maxDays,
+    };
   }
 
   function getSelectedOfflinePackage() {
@@ -217,9 +210,6 @@
             )
             .filter((key) => /^\d{4}-\d{2}-\d{2}$/.test(key)),
         );
-      }
-      if (payload?.data?.packageDayRules) {
-        state.packageDayRules = payload.data.packageDayRules;
       }
     } catch (err) {
       console.warn("Could not load booked dates:", err);
@@ -501,7 +491,7 @@
     const limitBadge = $("offline-date-limit-badge");
     const summaryEl = $("offline-schedule-summary");
     const pkg = getSelectedOfflinePackage();
-    const maxDays = pkg ? getPackageDayRule(pkg.name).maxDays : 4;
+    const maxDays = pkg ? getPackageDayRule(pkg).maxDays : 4;
 
     state.offlineSchedule.sort((a, b) => a.dateKey.localeCompare(b.dateKey));
 
@@ -1615,6 +1605,7 @@
         loadSummary(),
         loadBookings(),
         loadWaConversations({ silent: true }),
+        loadPackagesForManagement(),
       ]);
       $("last-updated").textContent =
         `Updated ${new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit" }).format(new Date())}`;
@@ -1629,6 +1620,193 @@
     }
   }
 
+  let editingPackageId = "";
+
+  function splitLines(value) {
+    return String(value || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  }
+
+  function escapeAdminText(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    })[char]);
+  }
+
+  function packageRowMarkup(pkg) {
+    const status = pkg.active ? "Active" : "Inactive";
+    return `
+      <tr>
+        <td><div class="package-name-cell"><strong>${escapeAdminText(pkg.name)}</strong><span>${escapeAdminText(pkg.displayTitle || pkg.name)} · ${escapeAdminText(pkg.summary || "")}</span></div></td>
+        <td>${money(pkg.price)}</td>
+        <td>${Number(pkg.includedDays || 1)} included / ${Number(pkg.maxDays || 1)} max</td>
+        <td>${pkg.cloudServiceEligible ? "Eligible" : "Not eligible"}</td>
+        <td><span class="package-status ${pkg.active ? "is-active" : "is-inactive"}">${status}</span></td>
+        <td>${Number(pkg.displayOrder || 0)}</td>
+        <td><div class="package-row-actions">
+          <button type="button" data-package-action="edit" data-id="${escapeAdminText(pkg._id)}">Edit</button>
+          <button type="button" data-package-action="toggle" data-id="${escapeAdminText(pkg._id)}">${pkg.active ? "Deactivate" : "Activate"}</button>
+          <button type="button" class="danger" data-package-action="delete" data-id="${escapeAdminText(pkg._id)}">Delete</button>
+        </div></td>
+      </tr>`;
+  }
+
+  async function loadPackagesForManagement() {
+    const tbody = $("package-management-rows");
+    if (tbody) tbody.innerHTML = '<tr><td colspan="7" class="empty-state">Loading packages…</td></tr>';
+    const response = await api("/packages/admin/all");
+    state.managedPackages = response.data?.packages || [];
+    if ($("package-result-count")) {
+      $("package-result-count").textContent = `${state.managedPackages.length} package(s)`;
+    }
+    if (tbody) {
+      tbody.innerHTML = state.managedPackages.length
+        ? state.managedPackages.map(packageRowMarkup).join("")
+        : '<tr><td colspan="7" class="empty-state">No packages yet. Add your first package.</td></tr>';
+    }
+    // Keep offline booking options in sync with active catalogue entries.
+    state.packages = state.managedPackages.filter((pkg) => pkg.active);
+    renderOfflinePackageOptions();
+  }
+
+  function renderOfflinePackageOptions() {
+    const select = $("offline-package");
+    if (!select) return;
+    const selected = select.value;
+    select.innerHTML = '<option value="">Select photography package</option>';
+    state.packages.forEach((pkg) => {
+      const option = document.createElement("option");
+      option.value = pkg._id;
+      option.textContent = `${pkg.displayTitle || pkg.name} — ${money(pkg.price)}`;
+      select.append(option);
+    });
+    if (state.packages.some((pkg) => pkg._id === selected)) select.value = selected;
+  }
+
+  function closePackageEditor() {
+    $("package-editor-modal").hidden = true;
+    $("package-editor-form").reset();
+    editingPackageId = "";
+    setFeedback("", "package-editor-feedback");
+  }
+
+  function openPackageEditor(pkg = null) {
+    editingPackageId = pkg?._id || "";
+    $("package-editor-form").reset();
+    $("package-editor-title").textContent = pkg ? "Edit Package" : "Add Package";
+    $("save-package-btn").textContent = pkg ? "Save Changes" : "Create Package";
+    $("package-id").value = pkg?._id || "";
+    $("package-name").value = pkg?.name || "";
+    $("package-display-title").value = pkg?.displayTitle || (pkg?.name || "").replace(/\s*package\s*$/i, "");
+    $("package-display-subtitle").value = pkg?.displaySubtitle || "Package";
+    $("package-price").value = pkg?.price ?? "";
+    $("package-summary").value = pkg?.summary || "";
+    $("package-description").value = pkg?.description || "";
+    $("package-image-cover").value = pkg?.imageCover || "";
+    $("package-images").value = (pkg?.images || []).join("\n");
+    $("package-features").value = (pkg?.features || []).join("\n");
+    $("package-excluded-features").value = (pkg?.excludedFeatures || []).join("\n");
+    $("package-price-label").value = pkg?.priceLabel || "Starting from";
+    $("package-badge-text").value = pkg?.badgeText || "";
+    $("package-highlight-feature").value = pkg?.highlightFeature || "";
+    $("package-included-days").value = pkg?.includedDays ?? 1;
+    $("package-max-days").value = pkg?.maxDays ?? 1;
+    $("package-extra-day-rate").value = pkg?.extraDayRate ?? 0;
+    $("package-display-order").value = pkg?.displayOrder ?? 50;
+    $("package-cloud-eligible").checked = Boolean(pkg?.cloudServiceEligible);
+    $("package-active").checked = pkg ? Boolean(pkg.active) : true;
+    setFeedback("", "package-editor-feedback");
+    $("package-editor-modal").hidden = false;
+    $("package-name").focus();
+  }
+
+  async function savePackage(event) {
+    event.preventDefault();
+    const includedDays = Number($("package-included-days").value);
+    const maxDays = Number($("package-max-days").value);
+    if (includedDays > maxDays) {
+      setFeedback("Included event days cannot exceed maximum event days.", "package-editor-feedback");
+      return;
+    }
+    const payload = {
+      name: $("package-name").value.trim(),
+      displayTitle: $("package-display-title").value.trim(),
+      displaySubtitle: $("package-display-subtitle").value.trim(),
+      price: Number($("package-price").value),
+      summary: $("package-summary").value.trim(),
+      description: $("package-description").value.trim(),
+      imageCover: $("package-image-cover").value.trim(),
+      images: splitLines($("package-images").value),
+      features: splitLines($("package-features").value),
+      excludedFeatures: splitLines($("package-excluded-features").value),
+      priceLabel: $("package-price-label").value.trim(),
+      badgeText: $("package-badge-text").value.trim(),
+      highlightFeature: $("package-highlight-feature").value.trim(),
+      includedDays,
+      maxDays,
+      extraDayRate: Number($("package-extra-day-rate").value),
+      displayOrder: Number($("package-display-order").value),
+      cloudServiceEligible: $("package-cloud-eligible").checked,
+      active: $("package-active").checked,
+    };
+    const saveButton = $("save-package-btn");
+    saveButton.disabled = true;
+    saveButton.textContent = "Saving…";
+    try {
+      await api(editingPackageId ? `/packages/${editingPackageId}` : "/packages", {
+        method: editingPackageId ? "PATCH" : "POST",
+        body: JSON.stringify(payload),
+      });
+      closePackageEditor();
+      await loadPackagesForManagement();
+      // Clear the homepage package cache for the next booking/session reload.
+      setFeedback("Package saved successfully. Homepage and booking data now use the updated MongoDB record.");
+    } catch (error) {
+      setFeedback(error.message, "package-editor-feedback");
+    } finally {
+      saveButton.disabled = false;
+      saveButton.textContent = editingPackageId ? "Save Changes" : "Create Package";
+    }
+  }
+
+  async function handlePackageAction(event) {
+    const button = event.target.closest("button[data-package-action]");
+    if (!button) return;
+    const pkg = (state.managedPackages || []).find((item) => item._id === button.dataset.id);
+    if (!pkg) return;
+    const action = button.dataset.packageAction;
+    if (action === "edit") return openPackageEditor(pkg);
+    if (action === "toggle") {
+      const verb = pkg.active ? "deactivate" : "activate";
+      if (!window.confirm(`Are you sure you want to ${verb} ${pkg.name}?`)) return;
+      try {
+        await api(`/packages/${pkg._id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ active: !pkg.active }),
+        });
+        await loadPackagesForManagement();
+        setFeedback(`${pkg.name} ${pkg.active ? "deactivated" : "activated"}.`);
+      } catch (error) { setFeedback(error.message, "package-management-feedback"); }
+      return;
+    }
+    if (action === "delete") {
+      if (!window.confirm(`Delete ${pkg.name}? If bookings already use it, the backend will deactivate it to preserve booking history.`)) return;
+      try {
+        const result = await api(`/packages/${pkg._id}`, { method: "DELETE" });
+        await loadPackagesForManagement();
+        setFeedback(result.message || `${pkg.name} deleted successfully.`);
+      } catch (error) { setFeedback(error.message, "package-management-feedback"); }
+    }
+  }
+
+  $("add-package-btn")?.addEventListener("click", () => openPackageEditor());
+  $("close-package-editor")?.addEventListener("click", closePackageEditor);
+  $("cancel-package-editor")?.addEventListener("click", closePackageEditor);
+  $("package-editor-modal")?.addEventListener("click", (event) => {
+    if (event.target === $("package-editor-modal")) closePackageEditor();
+  });
+  $("package-editor-form")?.addEventListener("submit", savePackage);
+  $("package-management-rows")?.addEventListener("click", handlePackageAction);
+
   async function loadPackagesForOfflineForm() {
     if (state.packages.length) return;
     $("offline-package").innerHTML =
@@ -1640,7 +1818,7 @@
     state.packages.forEach((pkg) => {
       const option = document.createElement("option");
       option.value = pkg._id;
-      option.textContent = `${pkg.name} — ${money(pkg.price)}`;
+      option.textContent = `${pkg.displayTitle || pkg.name} — ${money(pkg.price)}`;
       $("offline-package").append(option);
     });
   }
@@ -1681,7 +1859,7 @@
       }
     }
     if (!pkg) return 0;
-    const rule = getPackageDayRule(pkg.name);
+    const rule = getPackageDayRule(pkg);
     const totalDays = Math.max(1, state.offlineSchedule.length || 1);
     const extraDays = Math.max(totalDays - (rule.includedDays || 1), 0);
     return roundMoney(extraDays * (rule.extraDayRate || 0));
@@ -2183,7 +2361,7 @@
   $("offline-open-calendar-btn")?.addEventListener("click", async () => {
     setOfflineDateFeedback("");
     const pkg = getSelectedOfflinePackage();
-    const maxDays = pkg ? getPackageDayRule(pkg.name).maxDays : 4;
+    const maxDays = pkg ? getPackageDayRule(pkg).maxDays : 4;
     const pickedSchedule = await openAdminCalendarPicker(
       maxDays,
       state.offlineSchedule,
@@ -2196,7 +2374,7 @@
 
   $("offline-package").addEventListener("change", () => {
     const pkg = getSelectedOfflinePackage();
-    const maxDays = pkg ? getPackageDayRule(pkg.name).maxDays : 4;
+    const maxDays = pkg ? getPackageDayRule(pkg).maxDays : 4;
     if (state.offlineSchedule.length > maxDays) {
       setOfflineDateFeedback(
         `This package allows up to ${maxDays} date(s). Re-open the calendar to adjust your selection.`,
@@ -2244,7 +2422,7 @@
 
     const selectedPkg = getSelectedOfflinePackage();
     const maxDays = selectedPkg
-      ? getPackageDayRule(selectedPkg.name).maxDays
+      ? getPackageDayRule(selectedPkg).maxDays
       : 4;
     if (state.offlineSchedule.length > maxDays) {
       setOfflineDateFeedback(

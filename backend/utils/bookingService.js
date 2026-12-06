@@ -5,35 +5,6 @@ const ADVANCE_PERCENTAGE = 10;
 const ONLINE_HOLD_MINUTES = 30;
 const MAX_EVENT_DAYS = 4;
 
-// Included days and extra-day charges per package (easy to tune anytime)
-const PACKAGE_DAY_RULES = {
-  small: {
-    includedDays: 1,
-    extraDayRate: 0,
-    maxDays: 1,
-  },
-  basic: {
-    includedDays: 1,
-    extraDayRate: 0,
-    maxDays: 1,
-  },
-  standard: {
-    includedDays: 4,
-    extraDayRate: 0,
-    maxDays: 4,
-  },
-  premium: {
-    includedDays: 4,
-    extraDayRate: 0,
-    maxDays: 4,
-  },
-  default: {
-    includedDays: 4,
-    extraDayRate: 0,
-    maxDays: 4,
-  },
-};
-
 const INDIAN_STATES_AND_UTS = new Set([
   'andhra pradesh',
   'arunachal pradesh',
@@ -79,17 +50,24 @@ function roundMoney(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 }
 
-function getPackageDayRule(packageName) {
-  const lower = String(packageName || '').toLowerCase();
-  if (lower.includes('small')) return { ...PACKAGE_DAY_RULES.small };
-  if (lower.includes('basic')) return { ...PACKAGE_DAY_RULES.basic };
-  if (lower.includes('standard')) return { ...PACKAGE_DAY_RULES.standard };
-  if (lower.includes('premium')) return { ...PACKAGE_DAY_RULES.premium };
-  return { ...PACKAGE_DAY_RULES.default };
+function getPackageDayRule(packageConfig) {
+  if (!packageConfig || typeof packageConfig !== 'object') {
+    return { includedDays: 1, extraDayRate: 0, maxDays: MAX_EVENT_DAYS };
+  }
+  const maxDays = Math.min(MAX_EVENT_DAYS, Math.max(1, Number(packageConfig.maxDays) || 1));
+  const includedDays = Math.min(maxDays, Math.max(1, Number(packageConfig.includedDays) || 1));
+  return {
+    includedDays,
+    extraDayRate: Math.max(0, Number(packageConfig.extraDayRate) || 0),
+    maxDays,
+  };
 }
 
-function calculateMultiDayPricing(packageName, basePrice, dayCount = 1) {
-  const rule = getPackageDayRule(packageName);
+function calculateMultiDayPricing(packageConfig, basePrice, dayCount = 1) {
+  const packageName = typeof packageConfig === 'object'
+    ? packageConfig.name
+    : packageConfig;
+  const rule = getPackageDayRule(packageConfig);
   const totalDays = Math.max(1, Number.parseInt(dayCount, 10) || 1);
 
   if (totalDays > rule.maxDays) {
@@ -535,7 +513,6 @@ module.exports = {
   ADVANCE_PERCENTAGE,
   ONLINE_HOLD_MINUTES,
   MAX_EVENT_DAYS,
-  PACKAGE_DAY_RULES,
   roundMoney,
   getPackageDayRule,
   calculateMultiDayPricing,

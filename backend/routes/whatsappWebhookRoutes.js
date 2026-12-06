@@ -43,10 +43,7 @@ const COPY = {
     packagesFooter:
       'Multi-day wedding functions (Haldi, Mehndi, Tilak & Wedding) can be reserved together online: https://radharanistudio.in',
     defaultPackages: [
-      '🎉 *Small Events* — Starting at ₹2,000 (1 Day)',
-      '📸 *Basic Package* — Starting at ₹10,000 (1 Day)',
-      '🌸 *Standard Package* — Starting at ₹25,000 (Up to 3 Days)',
-      '👑 *Premium Package* — Starting at ₹30,000 (Up to 4 Days)',
+      'Our current photography packages and prices are available on our website: https://radharanistudio.in/#tariffs',
     ],
     askDates:
       '📅 Please reply with your *event date(s)* in *DD-MM-YYYY* format (for example: *12-01-2027* or *10-01-2027, 11-01-2027, 12-01-2027*) so I can check live availability in our calendar.',
@@ -99,10 +96,7 @@ const COPY = {
     packagesFooter:
       'कई दिनों के शादी समारोह (हल्दी, मेहंदी, तिलक और शादी) एक साथ ऑनलाइन बुक किए जा सकते हैं: https://radharanistudio.in',
     defaultPackages: [
-      '🎉 *छोटे कार्यक्रम (Small Events)* — ₹2,000 से शुरू (1 दिन)',
-      '📸 *बेसिक पैकेज (Basic)* — ₹10,000 से शुरू (1 दिन)',
-      '🌸 *स्टैंडर्ड पैकेज (Standard)* — ₹25,000 से शुरू (3 दिन तक)',
-      '👑 *प्रीमियम पैकेज (Premium)* — ₹30,000 से शुरू (4 दिन तक)',
+      'हमारे वर्तमान फोटोग्राफी पैकेज और कीमतें वेबसाइट पर देखें: https://radharanistudio.in/#tariffs',
     ],
     askDates:
       '📅 कृपया अपनी *कार्यक्रम की तारीख (DD-MM-YYYY)* लिखकर भेजें (उदाहरण: *12-01-2027* या *10-01-2027, 11-01-2027*), ताकि हम कैलेंडर में उपलब्धता जांच सकें।',
@@ -447,15 +441,18 @@ async function sendPackagesReply(from, lang = 'en') {
 
   try {
     const dbPackages = await Package.find({ active: { $ne: false } })
-      .sort({ price: 1 })
-      .limit(5)
-      .select('name price');
+      .sort({ displayOrder: 1, price: 1 })
+      .limit(8)
+      .select('name displayTitle price summary includedDays maxDays');
 
     if (dbPackages.length > 0) {
-      packageLines = dbPackages.map(
-        pkg =>
-          `• *${pkg.name}* — ₹${Number(pkg.price || 0).toLocaleString('en-IN')}`,
-      );
+      packageLines = dbPackages.map(pkg => {
+        const displayName = pkg.displayTitle || pkg.name;
+        const maxDays = Number(pkg.maxDays || 1);
+        const dayLabel = maxDays === 1 ? '1 event day' : `up to ${maxDays} event days`;
+        const summary = String(pkg.summary || '').trim().slice(0, 110);
+        return `• *${displayName}* — ₹${Number(pkg.price || 0).toLocaleString('en-IN')} (${dayLabel})${summary ? `\n${summary}` : ''}`;
+      });
     }
   } catch (_) {
     // Fallback to default package summary if query fails

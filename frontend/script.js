@@ -690,23 +690,20 @@ if (clientFeedbackForm) {
   });
 }
 
-// Initialize Tariff slider
-// createSlider('.tariff', '.col', 0);
-if (window.innerWidth <= 840) {
-  createSlider(".tariff", ".col", 60, "slide", true);
+// Tariff cards are injected from MongoDB; initialize their slider after fetch.
+function initializeTariffSlider() {
+  const wrapper = document.querySelector(".tariff_wrapper");
+  if (!wrapper || !wrapper.querySelector(".col")) return;
+  if (window.innerWidth <= 840) {
+    createSlider(".tariff", ".col", 60, "slide", true);
+  }
 }
 
-// Active class for tariff section
-const tariffCols = document.querySelectorAll(".tariff_wrapper .col");
-
-tariffCols.forEach((col) => {
-  col.addEventListener("click", () => {
-    // 1. Remove active from all
-    tariffCols.forEach((c) => c.classList.remove("active"));
-
-    // 2. Add active to clicked one
-    col.classList.add("active");
-  });
+document.querySelector(".tariff_wrapper")?.addEventListener("click", (event) => {
+  const card = event.target.closest(".col");
+  if (!card) return;
+  document.querySelectorAll(".tariff_wrapper .col").forEach((item) => item.classList.remove("active"));
+  card.classList.add("active");
 });
 
 ////////////////////////////////////////////
@@ -1543,13 +1540,11 @@ let lastResolvedSchedule = [];
 
 let maxSelectableDates = 4;
 
-function getMaxDatesForPackage(packageName = "") {
-  const normalized = String(packageName).toLowerCase();
-  if (normalized.includes("basic") || normalized.includes("small")) {
-    return 1;
-  }
-  // Standard, Medium, and Premium packages allow up to 4 dates
-  return 4;
+function getMaxDatesForPackage(packageConfig = {}) {
+  const maxDays = Number(packageConfig?.maxDays);
+  return Number.isFinite(maxDays) && maxDays > 0
+    ? Math.min(maxDays, 4)
+    : 4;
 }
 
 const ceremonyChoices = [
@@ -1979,6 +1974,98 @@ function formatInr(amount) {
   }).format(Number(amount) || 0);
 }
 
+function escapePackageHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[char]);
+}
+
+function safePackageImage(value) {
+  const url = String(value || "").trim();
+  return /^(https?:\/\/|\/|\.\.\/)/i.test(url) ? url : "";
+}
+
+function renderHomepagePackageSchema(packages) {
+  const schemaEl = document.getElementById("studio-schema");
+  if (!schemaEl) return;
+  try {
+    const schema = JSON.parse(schemaEl.textContent);
+    const catalog = schema.hasOfferCatalog || {};
+    const prices = packages.map((pkg) => Number(pkg.price)).filter(Number.isFinite);
+    if (prices.length) {
+      const minPrice = Math.min(...prices);
+      const maxPrice = Math.max(...prices);
+      schema.priceRange = minPrice === maxPrice
+        ? formatInr(minPrice)
+        : `${formatInr(minPrice)} - ${formatInr(maxPrice)}`;
+    }
+    catalog.itemListElement = packages.map((pkg) => ({
+      "@type": "Offer",
+      name: pkg.name,
+      description: pkg.summary || pkg.description || "",
+      price: String(pkg.price),
+      priceCurrency: "INR",
+      availability: "https://schema.org/InStock",
+    }));
+    schema.hasOfferCatalog = catalog;
+    schemaEl.textContent = JSON.stringify(schema);
+  } catch (error) {
+    console.warn("Could not update package structured data:", error);
+  }
+}
+
+function renderHomepagePackages(packages) {
+  const wrapper = document.querySelector(".tariff_wrapper");
+  if (!wrapper) return;
+
+  if (!packages.length) {
+    wrapper.innerHTML = '<p class="package-load-message">Our packages are being updated. Please contact us for details.</p>';
+    return;
+  }
+
+  const featuredIndex = packages.findIndex((pkg) =>
+    /most popular/i.test(String(pkg.badgeText || "")),
+  );
+  const activeIndex = featuredIndex >= 0 ? featuredIndex : 0;
+
+  wrapper.innerHTML = packages.map((pkg, index) => {
+    const title = pkg.displayTitle || String(pkg.name || "").replace(/\s*package\s*$/i, "");
+    const subtitle = pkg.displaySubtitle || "Package";
+    const image = safePackageImage(pkg.imageCover);
+    const includes = Array.isArray(pkg.features) ? pkg.features : [];
+    const excludes = Array.isArray(pkg.excludedFeatures) ? pkg.excludedFeatures : [];
+    const badge = pkg.badgeText ? `<span class="badge">${escapePackageHTML(pkg.badgeText)}</span>` : "";
+    const highlight = pkg.highlightFeature ? `<div class="highlight-feature">${escapePackageHTML(pkg.highlightFeature)}</div>` : "";
+    const featureMarkup = [
+      ...includes.map((feature) => `<li class="yes">${escapePackageHTML(feature)}</li>`),
+      ...excludes.map((feature) => `<li class="no">${escapePackageHTML(feature)}</li>`),
+    ].join("");
+    return `
+      <article class="col col-${index}${index === activeIndex ? " active" : ""}" data-package-id="${escapePackageHTML(pkg._id)}">
+        <div class="card-top">
+          ${image ? `<img src="${escapePackageHTML(image)}" alt="${escapePackageHTML(title)} photography package" loading="lazy">` : ""}
+          ${badge}
+          <div class="overlay-text">
+            <p>${escapePackageHTML(title)}</p>
+            <h3>${escapePackageHTML(subtitle)}</h3>
+          </div>
+        </div>
+        ${pkg.summary ? `<p class="package-card-summary">${escapePackageHTML(pkg.summary)}</p>` : ""}
+        ${pkg.description ? `<p class="package-card-description">${escapePackageHTML(pkg.description)}</p>` : ""}
+        <ul>${featureMarkup || "<li>No features listed. Contact us for details.</li>"}</ul>
+        ${highlight}
+        <div class="price-box">
+          <p>${escapePackageHTML(pkg.priceLabel || "Starting from")}</p>
+          <h4>${formatInr(pkg.price)}</h4>
+        </div>
+        <button class="brown-button booking-btn" data-package-id="${escapePackageHTML(pkg._id)}" data-package-name="${escapePackageHTML(pkg.name)}">Book Now</button>
+      </article>`;
+  }).join("");
+
+  renderHomepagePackageSchema(packages);
+  initializeTariffSlider();
+}
+
 async function loadAvailablePackages() {
   if (Array.isArray(cachedPackages) && cachedPackages.length > 0) {
     return cachedPackages;
@@ -1997,6 +2084,7 @@ async function loadAvailablePackages() {
     );
   }
   cachedPackages = packages;
+  renderHomepagePackages(packages);
   return packages;
 }
 
@@ -2015,7 +2103,7 @@ function setTravelStatusUI(stateType, message) {
 function updateTravelBreakdownUI(travelResult = null) {
   const basePrice = Number(activeBookingPackage?.price || 0);
   const cloudAddonCharge = Number(
-    getSelectedCloudPlan(activeBookingPackage?.name)?.price || 0,
+    getSelectedCloudPlan(activeBookingPackage)?.price || 0,
   );
   const advPct = Number(travelResult?.pricing?.advancePercentage ?? 10);
   const remPct = 100 - advPct;
@@ -2262,20 +2350,17 @@ const CLOUD_PLAN_CONFIG = {
   "365d": { days: 365, price: 2999, label: "12 Months Cloud + 100 QR Cards" },
 };
 
-function isStandardOrPremiumPackage(packageName) {
-  const normalized = String(packageName || "")
-    .trim()
-    .toLowerCase();
-  return normalized.includes("standard") || normalized.includes("premium");
+function isCloudEligiblePackage(packageConfig) {
+  return Boolean(packageConfig && packageConfig.cloudServiceEligible === true);
 }
 
-function getSelectedCloudPlan(packageName = activeBookingPackage?.name) {
+function getSelectedCloudPlan(packageConfig = activeBookingPackage) {
   const section = document.getElementById("cloud-plan-section");
   const radios = Array.from(
     document.querySelectorAll('input[name="cloudPlan"]'),
   );
 
-  if (!isStandardOrPremiumPackage(packageName)) {
+  if (!isCloudEligiblePackage(packageConfig)) {
     if (section) section.classList.add("hidden");
     const noneRadio = radios.find((r) => r.value === "none");
     if (noneRadio) noneRadio.checked = true;
@@ -2297,10 +2382,10 @@ function collectEventLocation(selectedPackage = null) {
   locationCheckSequence += 1;
   eventLocationForm.reset();
 
-  const initialCloud = getSelectedCloudPlan(selectedPackage?.name);
+  const initialCloud = getSelectedCloudPlan(selectedPackage);
   document.querySelectorAll('input[name="cloudPlan"]').forEach((radio) => {
     radio.onchange = () => {
-      getSelectedCloudPlan(selectedPackage?.name);
+      getSelectedCloudPlan(selectedPackage);
       updateTravelBreakdownUI(activeLocationCheck);
     };
   });
@@ -2346,7 +2431,7 @@ eventLocationForm?.addEventListener("submit", async (event) => {
   if (!eventLocationForm.reportValidity()) return;
 
   const formData = new FormData(eventLocationForm);
-  const selectedCloud = getSelectedCloudPlan(activeBookingPackage?.name);
+  const selectedCloud = getSelectedCloudPlan(activeBookingPackage);
   const eventLocation = {
     country: "India",
     cloudPlan: selectedCloud.plan,
@@ -2420,7 +2505,7 @@ function formatEventLocation(location) {
     .join(", ");
 }
 
-const bookingBtns = document.querySelectorAll(".booking-btn");
+const tariffWrapper = document.querySelector(".tariff_wrapper");
 const bookingFeedback = document.getElementById("booking-feedback");
 
 function setBookingFeedback(message, type = "") {
@@ -3065,8 +3150,9 @@ function setBookingButtonBusy(button, busy) {
   }
 }
 
-bookingBtns.forEach((btn) => {
-  btn.addEventListener("click", async (e) => {
+tariffWrapper?.addEventListener("click", async (e) => {
+    const btn = e.target.closest(".booking-btn");
+    if (!btn || !tariffWrapper.contains(btn)) return;
     e.preventDefault();
     e.stopPropagation();
     setBookingFeedback("");
@@ -3084,16 +3170,12 @@ bookingBtns.forEach((btn) => {
       return;
     }
 
-    const maxDatesAllowed = getMaxDatesForPackage(btn.dataset.packageName);
-    const eventDate = await selectEventDate(maxDatesAllowed);
-    if (!eventDate) return;
-
     let selectedPackage;
     setBookingButtonBusy(btn, true);
     try {
       const packages = await loadAvailablePackages();
       selectedPackage = packages.find(
-        (pkg) => pkg.name === btn.dataset.packageName,
+        (pkg) => pkg._id === btn.dataset.packageId,
       );
       if (!selectedPackage) {
         throw new Error(
@@ -3106,6 +3188,10 @@ bookingBtns.forEach((btn) => {
       return;
     }
     setBookingButtonBusy(btn, false);
+
+    const maxDatesAllowed = getMaxDatesForPackage(selectedPackage);
+    const eventDate = await selectEventDate(maxDatesAllowed);
+    if (!eventDate) return;
 
     const eventLocationWithPolicy = await collectEventLocation(selectedPackage);
 
@@ -3280,7 +3366,6 @@ bookingBtns.forEach((btn) => {
       if (!razorpayOpened) setBookingButtonBusy(btn, false);
     }
   });
-});
 
 document.querySelectorAll(".toggle-password").forEach((button) => {
   button.addEventListener("click", () => {
@@ -3380,4 +3465,10 @@ function applyWhatsAppPrefillDate() {
 }
 
 applyWhatsAppPrefillDate();
-loadAvailablePackages().catch(() => {});
+loadAvailablePackages().catch((error) => {
+  console.error("Unable to render homepage packages:", error);
+  const wrapper = document.querySelector(".tariff_wrapper");
+  if (wrapper) {
+    wrapper.innerHTML = '<p class="package-load-message">We could not load packages right now. Please refresh the page or contact the studio.</p>';
+  }
+});

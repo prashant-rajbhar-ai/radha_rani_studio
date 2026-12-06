@@ -11,7 +11,6 @@ const { evaluateTravelForLocation } = require('../utils/travelPricingService');
 const {
   ADVANCE_PERCENTAGE,
   ONLINE_HOLD_MINUTES,
-  PACKAGE_DAY_RULES,
   roundMoney,
   calculateMultiDayPricing,
   calculateAdvance,
@@ -70,15 +69,12 @@ const CLOUD_PLANS = {
   },
 };
 
-function isCloudEligiblePackage(packageName) {
-  const normalized = String(packageName || '')
-    .trim()
-    .toLowerCase();
-  return normalized.includes('standard') || normalized.includes('premium');
+function isCloudEligiblePackage(packageConfig) {
+  return Boolean(packageConfig && packageConfig.cloudServiceEligible === true);
 }
 
-function resolveCloudSelection(packageName, requestedPlan, requestedDays) {
-  if (!isCloudEligiblePackage(packageName)) {
+function resolveCloudSelection(packageConfig, requestedPlan, requestedDays) {
+  if (!isCloudEligiblePackage(packageConfig)) {
     return {
       cloudPlan: 'none',
       cloudServiceEnabled: false,
@@ -188,7 +184,6 @@ exports.getBookedDates = catchAsync(async (req, res) => {
     results: bookedDates.length,
     data: {
       bookedDates,
-      packageDayRules: PACKAGE_DAY_RULES,
       cloudPlans: CLOUD_PLANS,
     },
   });
@@ -225,15 +220,16 @@ exports.checkLocation = catchAsync(async (req, res, next) => {
 
   let pricing = null;
   if (req.body.packageId) {
-    const pkg = await Package.findById(req.body.packageId);
+    const pkg = await Package.findOne({ _id: req.body.packageId, active: { $ne: false } });
+    if (!pkg) return next(new AppError('This package is no longer available. Please refresh the page and choose an active package.', 404));
     if (pkg) {
       const dayPricing = calculateMultiDayPricing(
-        pkg.name,
+        pkg,
         pkg.price,
         requestedDays,
       );
       const cloudSelection = resolveCloudSelection(
-        pkg.name,
+        pkg,
         req.body.cloudPlan,
         req.body.cloudRetentionDays,
       );
@@ -257,7 +253,7 @@ exports.checkLocation = catchAsync(async (req, res, next) => {
         cloudServiceEnabled: cloudSelection.cloudServiceEnabled,
         cloudRetentionDays: cloudSelection.cloudRetentionDays,
         cloudAddonCharge,
-        cloudEligible: isCloudEligiblePackage(pkg.name),
+        cloudEligible: isCloudEligiblePackage(pkg),
         totalPrice,
         advancePercentage: ADVANCE_PERCENTAGE,
         advanceAmount,
@@ -275,8 +271,8 @@ exports.checkLocation = catchAsync(async (req, res, next) => {
 });
 
 exports.createOrder = catchAsync(async (req, res, next) => {
-  const pkg = await Package.findById(req.params.packageId);
-  if (!pkg) return next(new AppError('No package found with that ID.', 404));
+  const pkg = await Package.findOne({ _id: req.params.packageId, active: { $ne: false } });
+  if (!pkg) return next(new AppError('No active package found with that ID.', 404));
 
   const { eventDate, eventDateKey, eventDateKeys, eventSchedule, totalDays } =
     normalizeEventDates({
@@ -305,7 +301,7 @@ exports.createOrder = catchAsync(async (req, res, next) => {
     );
   }
 
-  const dayPricing = calculateMultiDayPricing(pkg.name, pkg.price, totalDays);
+  const dayPricing = calculateMultiDayPricing(pkg, pkg.price, totalDays);
 
   const travel = await evaluateTravelForLocation(eventLocation);
   if (!travel.available) {
@@ -315,7 +311,7 @@ exports.createOrder = catchAsync(async (req, res, next) => {
   await ensureEventDatesAvailable(eventDateKeys);
 
   const cloudSelection = resolveCloudSelection(
-    pkg.name,
+    pkg,
     req.body.cloudPlan,
     req.body.cloudRetentionDays,
   );

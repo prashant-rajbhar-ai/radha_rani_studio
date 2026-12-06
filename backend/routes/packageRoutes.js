@@ -7,12 +7,15 @@ const router = express.Router();
 
 router
   .route('/')
-  .get(packageController.getAllPackages) // Anyone can view packages
+  .get(packageController.getAllPackages) // Public: active packages only
   .post(
     authController.protect, 
     authController.restrictTo('admin'), // Only you can create new packages
     packageController.createPackage
   );
+
+router
+  .get('/admin/all', authController.protect, authController.restrictTo('admin'), packageController.getAllAdminPackages);
 
 router
   .route('/:id')

@@ -1567,3 +1567,31 @@ footer {
     padding: 0 12px;
   }
 }
+
+
+/* Database-driven package catalogue */
+.package-management-panel { margin-top: 22px; }
+.package-management-panel .muted { max-width: 650px; font-size: 12px; line-height: 1.5; }
+.package-management-panel .panel-heading-actions { flex-wrap: wrap; }
+.package-management-panel .primary-btn { width: auto; margin: 0; padding: 0 16px; }
+.package-management-table td { vertical-align: middle; }
+.package-name-cell { display: grid; gap: 4px; min-width: 190px; }
+.package-name-cell strong { font-size: 13px; }
+.package-name-cell span { color: var(--muted); font-size: 11px; }
+.package-status { display: inline-flex; border-radius: 20px; padding: 5px 9px; font-size: 10px; font-weight: 700; }
+.package-status.is-active { background: #e8f4ed; color: #23734c; }
+.package-status.is-inactive { background: #f4e9e8; color: #a33c36; }
+.package-row-actions { display: flex; gap: 7px; white-space: nowrap; }
+.package-row-actions button { height: 30px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; font: 600 11px "DM Sans", sans-serif; }
+.package-row-actions .danger { color: var(--red); }
+.package-editor-dialog { width: min(900px, 100%); }
+.package-checkbox-label { display: flex !important; align-items: center; gap: 9px !important; min-height: 40px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px; }
+.package-checkbox-label input { width: 16px; height: 16px; margin: 0; accent-color: var(--green); }
+.package-load-message { width: 100%; padding: 35px 15px; text-align: center; color: var(--muted); }
+.package-card-summary { margin: 12px 15px 0; font-size: 12px; line-height: 1.5; color: #746b60; }
+@media (max-width: 600px) {
+  .package-management-panel { padding: 16px; }
+  .package-management-panel .panel-heading-actions { align-items: stretch; }
+  .package-management-panel .primary-btn { width: 100%; }
+  .package-row-actions { flex-wrap: wrap; }
+}

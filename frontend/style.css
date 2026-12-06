@@ -1135,9 +1135,6 @@ p {
   border-radius: 10px;
 }
 
-.tariff .col-0 {
-  display: none;
-}
 
 .tariff_wrapper .active {
   transform: scale(1.05);
@@ -3768,5 +3765,85 @@ p {
 
   .view-all-feedbacks {
     font-size: 14px;
+  }
+}
+
+
+.tariff_wrapper .package-card-description {
+  margin: 0 18px 12px;
+  color: #746b60;
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+@media (min-width: 769px) {
+  .tariff_wrapper {
+    flex-wrap: wrap;
+  }
+
+  .tariff_wrapper .col {
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+}
+
+
+/* Tablet tariff carousel: match the swipe slider initialised up to 840px. */
+@media only screen and (min-width: 769px) and (max-width: 840px) {
+  .tariff {
+    width: 88%;
+    position: relative;
+  }
+
+  .tariff_column {
+    position: relative;
+  }
+
+  .tariff_wrapper {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 0;
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    min-height: 0;
+    padding: 25px 0;
+  }
+
+  .tariff_wrapper .col {
+    grid-area: 1 / 1;
+    position: relative;
+    width: 82%;
+    justify-self: center;
+    align-self: stretch;
+    box-sizing: border-box;
+    border-radius: 10px;
+    background: #fff;
+    opacity: 1;
+    overflow: hidden;
+    transition: transform 1s cubic-bezier(0.7, 0, 0.3, 1);
+  }
+
+  .tariff .gtrbtn {
+    width: 105%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 30;
+    pointer-events: none;
+  }
+
+  .tariff .special-btn {
+    pointer-events: auto;
+    background: none;
+    border: none;
+    font-size: 2rem;
+    color: var(--text-dark);
+    cursor: pointer;
   }
 }

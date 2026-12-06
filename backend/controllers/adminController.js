@@ -286,7 +286,7 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
     );
   }
 
-  const pkg = await Package.findById(req.body.packageId);
+  const pkg = await Package.findOne({ _id: req.body.packageId, active: { $ne: false } });
   if (!pkg)
     return next(
       new AppError('Please select a valid photography package.', 404),
@@ -300,7 +300,7 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
     });
   const eventLocation = normalizeEventLocation(req.body.eventLocation);
 
-  const dayPricing = calculateMultiDayPricing(pkg.name, pkg.price, totalDays);
+  const dayPricing = calculateMultiDayPricing(pkg, pkg.price, totalDays);
 
   // Admin can optionally override extraDaysCharge for custom offline deals
   const hasManualExtraDays =
