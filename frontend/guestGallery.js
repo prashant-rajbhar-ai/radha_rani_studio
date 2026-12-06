@@ -123,6 +123,80 @@ async function loadGuestGallery(rawCode) {
 const lightbox = document.getElementById("gallery-lightbox");
 const lightboxWrapper = document.getElementById("lightbox-media-wrapper");
 
+function enableSwipeNavigation(mediaElement, previousButton, nextButton) {
+  let startX = null;
+  let startY = null;
+
+  mediaElement?.addEventListener(
+    "touchstart",
+    (event) => {
+      if (event.touches.length !== 1) {
+        startX = null;
+        startY = null;
+        return;
+      }
+
+      const target = event.target;
+
+      // Do not interfere with video or interactive controls
+      if (
+        target instanceof Element &&
+        target.closest("video, button, a, input, select, textarea")
+      ) {
+        startX = null;
+        startY = null;
+        return;
+      }
+
+      startX = event.touches[0].clientX;
+      startY = event.touches[0].clientY;
+    },
+    { passive: true },
+  );
+
+  mediaElement?.addEventListener(
+    "touchend",
+    (event) => {
+      if (startX === null || startY === null) return;
+
+      const touch = event.changedTouches[0];
+
+      if (!touch) {
+        startX = null;
+        startY = null;
+        return;
+      }
+
+      const deltaX = touch.clientX - startX;
+      const deltaY = touch.clientY - startY;
+
+      startX = null;
+      startY = null;
+
+      // Ignore short swipes and vertical movements
+      if (Math.abs(deltaX) < 55 || Math.abs(deltaX) < Math.abs(deltaY) * 1.2) {
+        return;
+      }
+
+      if (deltaX < 0) {
+        nextButton?.click();
+      } else {
+        previousButton?.click();
+      }
+    },
+    { passive: true },
+  );
+
+  mediaElement?.addEventListener(
+    "touchcancel",
+    () => {
+      startX = null;
+      startY = null;
+    },
+    { passive: true },
+  );
+}
+
 function openLightbox(idx) {
   lightboxIndex = idx;
   renderLightbox();
@@ -157,6 +231,14 @@ document.getElementById("lightbox-next").addEventListener("click", () => {
   lightboxIndex = (lightboxIndex + 1) % guestPhotos.length;
   renderLightbox();
 });
+
+// Enable mobile and tablet swipe navigation
+enableSwipeNavigation(
+  lightboxWrapper,
+  document.getElementById("lightbox-prev"),
+  document.getElementById("lightbox-next"),
+);
+
 lightbox.addEventListener("click", (e) => {
   if (e.target === lightbox) closeLightbox();
 });

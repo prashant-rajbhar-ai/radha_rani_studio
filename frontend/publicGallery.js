@@ -117,6 +117,99 @@
 
   const lightbox = document.getElementById("pg-lightbox");
   const lightboxMedia = document.getElementById("pg-lightbox-media");
+  function enableSwipeNavigation(mediaElement, previousButton, nextButton) {
+    let startX = null;
+    let startY = null;
+
+    mediaElement?.addEventListener(
+      "touchstart",
+      (event) => {
+        if (event.touches.length !== 1) {
+          startX = null;
+          startY = null;
+          return;
+        }
+
+        const touch = event.touches[0];
+        const target = event.target;
+
+        // Ignore interactive elements
+        if (
+          target instanceof Element &&
+          target.closest("button, a, input, select, textarea")
+        ) {
+          startX = null;
+          startY = null;
+          return;
+        }
+
+        // Preserve native video playback controls
+        const video =
+          target instanceof Element ? target.closest("video") : null;
+
+        if (video) {
+          const rect = video.getBoundingClientRect();
+          const controlsZone = Math.min(72, rect.height * 0.22);
+
+          // Ignore gestures starting in the bottom controls area
+          if (touch.clientY >= rect.bottom - controlsZone) {
+            startX = null;
+            startY = null;
+            return;
+          }
+        }
+
+        startX = touch.clientX;
+        startY = touch.clientY;
+      },
+      { passive: true },
+    );
+
+    mediaElement?.addEventListener(
+      "touchend",
+      (event) => {
+        if (startX === null || startY === null) return;
+
+        const touch = event.changedTouches[0];
+
+        if (!touch) {
+          startX = null;
+          startY = null;
+          return;
+        }
+
+        const deltaX = touch.clientX - startX;
+        const deltaY = touch.clientY - startY;
+
+        startX = null;
+        startY = null;
+
+        if (
+          Math.abs(deltaX) < 55 ||
+          Math.abs(deltaX) < Math.abs(deltaY) * 1.2
+        ) {
+          return;
+        }
+
+        if (deltaX < 0) {
+          nextButton?.click();
+        } else {
+          previousButton?.click();
+        }
+      },
+      { passive: true },
+    );
+
+    mediaElement?.addEventListener(
+      "touchcancel",
+      () => {
+        startX = null;
+        startY = null;
+      },
+      { passive: true },
+    );
+  }
+
   const lightboxTitle = document.getElementById("pg-lightbox-title");
   const lightboxCounter = document.getElementById("pg-lightbox-counter");
 
@@ -344,6 +437,14 @@
     lightboxIndex = (lightboxIndex + 1) % filteredItems.length;
     renderLightboxItem();
   });
+
+  // Enable swipe navigation for photos and videos
+  enableSwipeNavigation(
+    lightboxMedia,
+    document.getElementById("pg-lightbox-prev"),
+    document.getElementById("pg-lightbox-next"),
+  );
+
   lightbox?.addEventListener("click", (e) => {
     if (e.target === lightbox) closeLightbox();
   });
