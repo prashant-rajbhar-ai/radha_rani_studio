@@ -93,7 +93,7 @@ const bookingSchema = new mongoose.Schema(
       default: 'online',
       index: true,
     },
-    // Total booking price = basePackagePrice + extraDaysCharge + travelCharge
+    // Total booking price = package + extra days + travel + cloud add-on
     price: { type: Number, required: true, min: 0.01 },
     basePackagePrice: { type: Number, min: 0 },
     includedDays: { type: Number, min: 1, default: 1 },
@@ -117,9 +117,9 @@ const bookingSchema = new mongoose.Schema(
       default: 0,
     },
     advancePercentage: { type: Number, default: 10, min: 1, max: 100 },
-    // advanceAmount always represents the standard 20% booking advance.
+    // advanceAmount represents the configured booking advance percentage.
     advanceAmount: { type: Number, min: 0 },
-    // Customer/admin may choose to collect the 20% advance or the full package price initially.
+    // Customer/admin may choose to collect the advance or the full booking price initially.
     // Optional fields keep legacy booking documents readable.
     initialPaymentChoice: { type: String, enum: ['advance', 'full'] },
     initialPaymentAmount: { type: Number, min: 0 },
@@ -212,6 +212,12 @@ const bookingSchema = new mongoose.Schema(
     },
     guestAccessDays: {
       type: Number,
+      min: 0,
+      default: 0,
+    },
+    qrCardsIncluded: {
+      type: Number,
+      min: 0,
       default: 0,
     },
     guestAccessExpiresAt: {
@@ -237,7 +243,7 @@ bookingSchema.index(
 bookingSchema.pre(/^find/, function populateBookingRelations(next) {
   this.populate({ path: 'user', select: 'name email phoneNumber' }).populate({
     path: 'package',
-    select: 'name price imageCover',
+    select: 'name price imageCover cloudServiceEligible',
   });
   next();
 });

@@ -1594,3 +1594,67 @@ footer {
   .package-management-panel .primary-btn { width: 100%; }
   .package-row-actions { flex-wrap: wrap; }
 }
+
+
+/* Offline booking: Cloud Gallery plan choices */
+.payment-choice-panel {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  display: grid;
+  gap: 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+}
+.payment-choice-panel legend {
+  padding: 0 6px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+.payment-choice-option {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+}
+.payment-choice-option input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+  accent-color: #76531f;
+}
+.payment-choice-option span {
+  display: grid;
+  gap: 3px;
+}
+.payment-choice-option strong {
+  color: var(--ink);
+  font-size: 12px;
+}
+.payment-choice-option small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.payment-choice-option:has(input:checked) {
+  border-color: #c8b58e;
+  background: #fbf8f1;
+}
+.payment-preview-4 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+@media (max-width: 720px) {
+  .payment-preview-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

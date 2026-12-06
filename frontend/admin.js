@@ -136,6 +136,44 @@
     };
   }
 
+  const OFFLINE_CLOUD_PLANS = {
+    none: { days: 0, price: 0, label: "No Cloud Service" },
+    "7d": { days: 7, price: 0, label: "7-Day Free Client Preview" },
+    "90d": { days: 90, price: 1499, label: "3 Months Cloud + 100 QR Cards" },
+    "180d": { days: 180, price: 1999, label: "6 Months Cloud + 100 QR Cards" },
+    "365d": { days: 365, price: 2999, label: "12 Months Cloud + 100 QR Cards" },
+  };
+
+  function getSelectedOfflineCloudPlan(pkg = getSelectedOfflinePackage()) {
+    const section = $("offline-cloud-plan-section");
+    const radios = Array.from(
+      document.querySelectorAll('input[name="offlineCloudPlan"]'),
+    );
+
+    if (!pkg?.cloudServiceEligible) {
+      section?.classList.add("hidden");
+
+      const noneRadio = radios.find((radio) => radio.value === "none");
+      if (noneRadio) noneRadio.checked = true;
+
+      return {
+        plan: "none",
+        ...OFFLINE_CLOUD_PLANS.none,
+      };
+    }
+
+    section?.classList.remove("hidden");
+
+    const selected = radios.find((radio) => radio.checked);
+    const planKey =
+      selected && OFFLINE_CLOUD_PLANS[selected.value] ? selected.value : "7d";
+
+    return {
+      plan: planKey,
+      ...OFFLINE_CLOUD_PLANS[planKey],
+    };
+  }
+
   function getSelectedOfflinePackage() {
     return state.packages.find(
       (item) => item._id === $("offline-package").value,
@@ -1623,13 +1661,24 @@
   let editingPackageId = "";
 
   function splitLines(value) {
-    return String(value || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    return String(value || "")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
   }
 
   function escapeAdminText(value) {
-    return String(value ?? "").replace(/[&<>"']/g, (char) => ({
-      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-    })[char]);
+    return String(value ?? "").replace(
+      /[&<>"']/g,
+      (char) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[char],
+    );
   }
 
   function packageRowMarkup(pkg) {
@@ -1652,11 +1701,14 @@
 
   async function loadPackagesForManagement() {
     const tbody = $("package-management-rows");
-    if (tbody) tbody.innerHTML = '<tr><td colspan="7" class="empty-state">Loading packages…</td></tr>';
+    if (tbody)
+      tbody.innerHTML =
+        '<tr><td colspan="7" class="empty-state">Loading packages…</td></tr>';
     const response = await api("/packages/admin/all");
     state.managedPackages = response.data?.packages || [];
     if ($("package-result-count")) {
-      $("package-result-count").textContent = `${state.managedPackages.length} package(s)`;
+      $("package-result-count").textContent =
+        `${state.managedPackages.length} package(s)`;
     }
     if (tbody) {
       tbody.innerHTML = state.managedPackages.length
@@ -1679,7 +1731,8 @@
       option.textContent = `${pkg.displayTitle || pkg.name} — ${money(pkg.price)}`;
       select.append(option);
     });
-    if (state.packages.some((pkg) => pkg._id === selected)) select.value = selected;
+    if (state.packages.some((pkg) => pkg._id === selected))
+      select.value = selected;
   }
 
   function closePackageEditor() {
@@ -1692,18 +1745,23 @@
   function openPackageEditor(pkg = null) {
     editingPackageId = pkg?._id || "";
     $("package-editor-form").reset();
-    $("package-editor-title").textContent = pkg ? "Edit Package" : "Add Package";
+    $("package-editor-title").textContent = pkg
+      ? "Edit Package"
+      : "Add Package";
     $("save-package-btn").textContent = pkg ? "Save Changes" : "Create Package";
     $("package-id").value = pkg?._id || "";
     $("package-name").value = pkg?.name || "";
-    $("package-display-title").value = pkg?.displayTitle || (pkg?.name || "").replace(/\s*package\s*$/i, "");
+    $("package-display-title").value =
+      pkg?.displayTitle || (pkg?.name || "").replace(/\s*package\s*$/i, "");
     $("package-display-subtitle").value = pkg?.displaySubtitle || "Package";
     $("package-price").value = pkg?.price ?? "";
     $("package-description").value = pkg?.description || "";
     $("package-image-cover").value = pkg?.imageCover || "";
     $("package-images").value = (pkg?.images || []).join("\n");
     $("package-features").value = (pkg?.features || []).join("\n");
-    $("package-excluded-features").value = (pkg?.excludedFeatures || []).join("\n");
+    $("package-excluded-features").value = (pkg?.excludedFeatures || []).join(
+      "\n",
+    );
     $("package-price-label").value = pkg?.priceLabel || "Starting from";
     $("package-badge-text").value = pkg?.badgeText || "";
     $("package-highlight-feature").value = pkg?.highlightFeature || "";
@@ -1723,7 +1781,10 @@
     const includedDays = Number($("package-included-days").value);
     const maxDays = Number($("package-max-days").value);
     if (includedDays > maxDays) {
-      setFeedback("Included event days cannot exceed maximum event days.", "package-editor-feedback");
+      setFeedback(
+        "Included event days cannot exceed maximum event days.",
+        "package-editor-feedback",
+      );
       return;
     }
     const payload = {
@@ -1750,32 +1811,42 @@
     saveButton.disabled = true;
     saveButton.textContent = "Saving…";
     try {
-      await api(editingPackageId ? `/packages/${editingPackageId}` : "/packages", {
-        method: editingPackageId ? "PATCH" : "POST",
-        body: JSON.stringify(payload),
-      });
+      await api(
+        editingPackageId ? `/packages/${editingPackageId}` : "/packages",
+        {
+          method: editingPackageId ? "PATCH" : "POST",
+          body: JSON.stringify(payload),
+        },
+      );
       closePackageEditor();
       await loadPackagesForManagement();
       // Clear the homepage package cache for the next booking/session reload.
-      setFeedback("Package saved successfully. Homepage and booking data now use the updated MongoDB record.");
+      setFeedback(
+        "Package saved successfully. Homepage and booking data now use the updated MongoDB record.",
+      );
     } catch (error) {
       setFeedback(error.message, "package-editor-feedback");
     } finally {
       saveButton.disabled = false;
-      saveButton.textContent = editingPackageId ? "Save Changes" : "Create Package";
+      saveButton.textContent = editingPackageId
+        ? "Save Changes"
+        : "Create Package";
     }
   }
 
   async function handlePackageAction(event) {
     const button = event.target.closest("button[data-package-action]");
     if (!button) return;
-    const pkg = (state.managedPackages || []).find((item) => item._id === button.dataset.id);
+    const pkg = (state.managedPackages || []).find(
+      (item) => item._id === button.dataset.id,
+    );
     if (!pkg) return;
     const action = button.dataset.packageAction;
     if (action === "edit") return openPackageEditor(pkg);
     if (action === "toggle") {
       const verb = pkg.active ? "deactivate" : "activate";
-      if (!window.confirm(`Are you sure you want to ${verb} ${pkg.name}?`)) return;
+      if (!window.confirm(`Are you sure you want to ${verb} ${pkg.name}?`))
+        return;
       try {
         await api(`/packages/${pkg._id}`, {
           method: "PATCH",
@@ -1783,16 +1854,25 @@
         });
         await loadPackagesForManagement();
         setFeedback(`${pkg.name} ${pkg.active ? "deactivated" : "activated"}.`);
-      } catch (error) { setFeedback(error.message, "package-management-feedback"); }
+      } catch (error) {
+        setFeedback(error.message, "package-management-feedback");
+      }
       return;
     }
     if (action === "delete") {
-      if (!window.confirm(`Delete ${pkg.name}? If bookings already use it, the backend will deactivate it to preserve booking history.`)) return;
+      if (
+        !window.confirm(
+          `Delete ${pkg.name}? If bookings already use it, the backend will deactivate it to preserve booking history.`,
+        )
+      )
+        return;
       try {
         const result = await api(`/packages/${pkg._id}`, { method: "DELETE" });
         await loadPackagesForManagement();
         setFeedback(result.message || `${pkg.name} deleted successfully.`);
-      } catch (error) { setFeedback(error.message, "package-management-feedback"); }
+      } catch (error) {
+        setFeedback(error.message, "package-management-feedback");
+      }
     }
   }
 
@@ -1876,7 +1956,9 @@
     }
 
     if (!pkg) {
+      getSelectedOfflineCloudPlan(null);
       $("offline-package-price").textContent = "—";
+      $("offline-cloud-preview").textContent = "—";
       $("offline-initial-payment-amount").textContent = "—";
       $("offline-balance-due").textContent = "—";
       return;
@@ -1884,8 +1966,18 @@
 
     const basePrice = roundMoney(pkg.price || 0);
     const extraDaysCharge = getEffectiveOfflineExtraDaysCharge(pkg);
+    const cloudPlan = getSelectedOfflineCloudPlan(pkg);
+
     const packageSubtotal = roundMoney(basePrice + extraDaysCharge);
-    const totalPrice = roundMoney(packageSubtotal + travelCharge);
+
+    const totalPrice = roundMoney(
+      packageSubtotal + travelCharge + cloudPlan.price,
+    );
+
+    const cloudPreview = $("offline-cloud-preview");
+    if (cloudPreview) {
+      cloudPreview.textContent = money(cloudPlan.price);
+    }
     const advPct = Number(
       state.offlineTravel?.pricing?.advancePercentage ??
         DEFAULT_ADVANCE_PERCENTAGE,
@@ -2381,6 +2473,15 @@
       setOfflineDateFeedback("");
     }
     renderOfflineScheduleSummary();
+    if (pkg?.cloudServiceEligible) {
+      const defaultPlan = document.querySelector(
+        'input[name="offlineCloudPlan"][value="7d"]',
+      );
+
+      if (defaultPlan) defaultPlan.checked = true;
+    }
+
+    getSelectedOfflineCloudPlan(pkg);
     updateOfflinePricePreview();
   });
 
@@ -2388,6 +2489,11 @@
     "change",
     updateOfflinePricePreview,
   );
+  document
+    .querySelectorAll('input[name="offlineCloudPlan"]')
+    .forEach((radio) => {
+      radio.addEventListener("change", updateOfflinePricePreview);
+    });
   $("offline-travel-charge")?.addEventListener(
     "input",
     updateOfflinePricePreview,
@@ -2419,9 +2525,7 @@
     }
 
     const selectedPkg = getSelectedOfflinePackage();
-    const maxDays = selectedPkg
-      ? getPackageDayRule(selectedPkg).maxDays
-      : 4;
+    const maxDays = selectedPkg ? getPackageDayRule(selectedPkg).maxDays : 4;
     if (state.offlineSchedule.length > maxDays) {
       setOfflineDateFeedback(
         `This package allows up to ${maxDays} date(s). Open the calendar and remove extra dates before saving.`,
@@ -2439,6 +2543,7 @@
     );
 
     const formData = new FormData(event.currentTarget);
+    const selectedCloudPlan = getSelectedOfflineCloudPlan(selectedPkg);
     const eventLocation = {
       venueName: String(formData.get("venueName") || "").trim(),
       addressLine: String(formData.get("addressLine") || "").trim(),
@@ -2455,6 +2560,8 @@
       phoneNumber: String(formData.get("phoneNumber") || "").trim(),
       email: String(formData.get("email") || "").trim(),
       packageId: String(formData.get("packageId") || ""),
+      cloudPlan: selectedCloudPlan.plan,
+      cloudRetentionDays: selectedCloudPlan.days,
       eventDate: state.offlineSchedule[0].dateKey,
       eventDates: state.offlineSchedule.map((item) => item.dateKey),
       eventSchedule: state.offlineSchedule.map((item) => ({

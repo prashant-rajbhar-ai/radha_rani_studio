@@ -33,11 +33,7 @@ const ALLOWED_RETENTION_DAYS = new Set([0, 7, 90, 180, 365]);
 function isCloudEligibleBooking(booking) {
   if (booking.cloudServiceEnabled === false) return false;
   if (Number(booking.cloudRetentionDays) === 0) return false;
-  const pkgName = String(booking.package?.name || '')
-    .trim()
-    .toLowerCase();
-  if (!pkgName) return true;
-  return pkgName.includes('standard') || pkgName.includes('premium');
+  return booking.package?.cloudServiceEligible === true;
 }
 
 function getBookingGalleryPrefix(booking) {
@@ -231,7 +227,7 @@ router.get('/guest/:code', async (req, res) => {
 
     const booking = await Booking.findOne({ guestAccessCode: code }).populate(
       'package',
-      'name',
+      'name cloudServiceEligible',
     );
     if (!booking) {
       return res
@@ -315,7 +311,7 @@ router.get('/client', protect, async (req, res) => {
     };
 
     const bookings = await Booking.find(filter)
-      .populate('package', 'name')
+      .populate('package', 'name cloudServiceEligible')
       .sort({ eventDate: -1 });
 
     const galleries = [];

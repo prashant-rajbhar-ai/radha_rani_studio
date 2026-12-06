@@ -215,23 +215,52 @@
             </div>
           </div>
         </section>
-        <section class="bookings-panel package-management-panel" aria-labelledby="package-management-title">
+        <section
+          class="bookings-panel package-management-panel"
+          aria-labelledby="package-management-title"
+        >
           <div class="panel-heading">
             <div>
               <p class="eyebrow">CATALOGUE</p>
               <h2 id="package-management-title">Package Management</h2>
-              <p class="muted">Manage homepage cards, pricing, inclusions, booking limits and cloud-gallery eligibility.</p>
+              <p class="muted">
+                Manage homepage cards, pricing, inclusions, booking limits and
+                cloud-gallery eligibility.
+              </p>
             </div>
             <div class="panel-heading-actions">
-              <span class="result-count" id="package-result-count">Loading packages…</span>
-              <button class="primary-btn" id="add-package-btn" type="button">＋ Add Package</button>
+              <span class="result-count" id="package-result-count"
+                >Loading packages…</span
+              >
+              <button class="primary-btn" id="add-package-btn" type="button">
+                ＋ Add Package
+              </button>
             </div>
           </div>
-          <p class="feedback" id="package-management-feedback" role="status" aria-live="polite"></p>
+          <p
+            class="feedback"
+            id="package-management-feedback"
+            role="status"
+            aria-live="polite"
+          ></p>
           <div class="table-wrap">
             <table class="package-management-table">
-              <thead><tr><th>Package</th><th>Price</th><th>Event days</th><th>Cloud gallery</th><th>Homepage status</th><th>Order</th><th>Actions</th></tr></thead>
-              <tbody id="package-management-rows"><tr><td colspan="7" class="empty-state">Loading packages…</td></tr></tbody>
+              <thead>
+                <tr>
+                  <th>Package</th>
+                  <th>Price</th>
+                  <th>Event days</th>
+                  <th>Cloud gallery</th>
+                  <th>Homepage status</th>
+                  <th>Order</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="package-management-rows">
+                <tr>
+                  <td colspan="7" class="empty-state">Loading packages…</td>
+                </tr>
+              </tbody>
             </table>
           </div>
         </section>
@@ -241,35 +270,169 @@
     </main>
 
     <div class="admin-modal-overlay" id="package-editor-modal" hidden>
-      <section class="admin-modal-dialog package-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="package-editor-title">
+      <section
+        class="admin-modal-dialog package-editor-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="package-editor-title"
+      >
         <div class="admin-modal-header">
-          <div><p class="eyebrow">CATALOGUE MANAGEMENT</p><h2 id="package-editor-title">Add Package</h2><p class="muted">All fields saved here are used by the homepage and booking system.</p></div>
-          <button class="modal-close-btn" id="close-package-editor" type="button" aria-label="Close">×</button>
+          <div>
+            <p class="eyebrow">CATALOGUE MANAGEMENT</p>
+            <h2 id="package-editor-title">Add Package</h2>
+            <p class="muted">
+              All fields saved here are used by the homepage and booking system.
+            </p>
+          </div>
+          <button
+            class="modal-close-btn"
+            id="close-package-editor"
+            type="button"
+            aria-label="Close"
+          >
+            ×
+          </button>
         </div>
         <form id="package-editor-form" class="admin-form-grid">
-          <input type="hidden" id="package-id">
-          <label>Database package name<input id="package-name" maxlength="50" required placeholder="e.g. Signature Wedding Package"></label>
-          <label>Homepage display title<input id="package-display-title" maxlength="50" required placeholder="e.g. Signature Wedding"></label>
-          <label>Display subtitle<input id="package-display-subtitle" maxlength="40" value="Package"></label>
-          <label>Price (INR)<input id="package-price" type="number" min="1" step="0.01" required></label>
-          <label class="full-span">Detailed description<textarea id="package-description" rows="3" maxlength="2000"></textarea></label>
-          <label class="full-span">Cover image URL<input id="package-image-cover" type="url" required placeholder="https://media.radharanistudio.in/images/package.webp"></label>
-          <label class="full-span">Additional image URLs (one per line)<textarea id="package-images" rows="3" placeholder="https://.../image-1.webp"></textarea></label>
-          <label class="full-span">Included features (one per line)<textarea id="package-features" rows="5" placeholder="Full wedding coverage&#10;Candid photography&#10;Cinematic video"></textarea></label>
-          <label class="full-span">Excluded features (one per line)<textarea id="package-excluded-features" rows="3" placeholder="Drone coverage&#10;Premium album"></textarea></label>
-          <label>Price label<input id="package-price-label" maxlength="40" value="Starting from"></label>
-          <label>Badge text (optional)<input id="package-badge-text" maxlength="35" placeholder="Most Popular"></label>
-          <label class="full-span">Highlight text (optional)<input id="package-highlight-feature" maxlength="100" placeholder="🎁 Free Pendrive Included"></label>
-          <label>Included event days<input id="package-included-days" type="number" min="1" max="4" value="1" required></label>
-          <label>Maximum event days<input id="package-max-days" type="number" min="1" max="4" value="1" required></label>
-          <label>Additional day rate (INR)<input id="package-extra-day-rate" type="number" min="0" step="0.01" value="0" required></label>
-          <label>Homepage display order<input id="package-display-order" type="number" min="0" max="9999" value="50" required></label>
-          <label class="package-checkbox-label"><input id="package-cloud-eligible" type="checkbox"> Eligible for optional Cloud Gallery plans</label>
-          <label class="package-checkbox-label"><input id="package-active" type="checkbox" checked> Active and visible on homepage / booking</label>
-          <p class="feedback full-span" id="package-editor-feedback" role="status" aria-live="polite"></p>
+          <input type="hidden" id="package-id" />
+          <label
+            >Database package name<input
+              id="package-name"
+              maxlength="50"
+              required
+              placeholder="e.g. Signature Wedding Package"
+          /></label>
+          <label
+            >Homepage display title<input
+              id="package-display-title"
+              maxlength="50"
+              required
+              placeholder="e.g. Signature Wedding"
+          /></label>
+          <label
+            >Display subtitle<input
+              id="package-display-subtitle"
+              maxlength="40"
+              value="Package"
+          /></label>
+          <label
+            >Price (INR)<input
+              id="package-price"
+              type="number"
+              min="1"
+              step="0.01"
+              required
+          /></label>
+          <label class="full-span"
+            >Detailed description<textarea
+              id="package-description"
+              rows="3"
+              maxlength="2000"
+            ></textarea>
+          </label>
+          <label class="full-span"
+            >Cover image URL<input
+              id="package-image-cover"
+              type="url"
+              required
+              placeholder="https://media.radharanistudio.in/images/package.webp"
+          /></label>
+          <label class="full-span"
+            >Additional image URLs (one per line)<textarea
+              id="package-images"
+              rows="3"
+              placeholder="https://.../image-1.webp"
+            ></textarea>
+          </label>
+          <label class="full-span"
+            >Included features (one per line)<textarea
+              id="package-features"
+              rows="5"
+              placeholder="Full wedding coverage&#10;Candid photography&#10;Cinematic video"
+            ></textarea>
+          </label>
+          <label class="full-span"
+            >Excluded features (one per line)<textarea
+              id="package-excluded-features"
+              rows="3"
+              placeholder="Drone coverage&#10;Premium album"
+            ></textarea>
+          </label>
+          <label
+            >Price label<input
+              id="package-price-label"
+              maxlength="40"
+              value="Starting from"
+          /></label>
+          <label
+            >Badge text (optional)<input
+              id="package-badge-text"
+              maxlength="35"
+              placeholder="Most Popular"
+          /></label>
+          <label class="full-span"
+            >Highlight text (optional)<input
+              id="package-highlight-feature"
+              maxlength="100"
+              placeholder="🎁 Free Pendrive Included"
+          /></label>
+          <label
+            >Included event days<input
+              id="package-included-days"
+              type="number"
+              min="1"
+              max="4"
+              value="1"
+              required
+          /></label>
+          <label
+            >Maximum event days<input
+              id="package-max-days"
+              type="number"
+              min="1"
+              max="4"
+              value="1"
+              required
+          /></label>
+          <label
+            >Additional day rate (INR)<input
+              id="package-extra-day-rate"
+              type="number"
+              min="0"
+              step="0.01"
+              value="0"
+              required
+          /></label>
+          <label
+            >Homepage display order<input
+              id="package-display-order"
+              type="number"
+              min="0"
+              max="9999"
+              value="50"
+              required
+          /></label>
+          <label class="package-checkbox-label"
+            ><input id="package-cloud-eligible" type="checkbox" /> Eligible for
+            optional Cloud Gallery plans</label
+          >
+          <label class="package-checkbox-label"
+            ><input id="package-active" type="checkbox" checked /> Active and
+            visible on homepage / booking</label
+          >
+          <p
+            class="feedback full-span"
+            id="package-editor-feedback"
+            role="status"
+            aria-live="polite"
+          ></p>
           <div class="modal-form-actions full-span">
-            <button class="quiet-btn" id="cancel-package-editor" type="button">Cancel</button>
-            <button class="primary-btn" id="save-package-btn" type="submit">Save Package</button>
+            <button class="quiet-btn" id="cancel-package-editor" type="button">
+              Cancel
+            </button>
+            <button class="primary-btn" id="save-package-btn" type="submit">
+              Save Package
+            </button>
           </div>
         </form>
       </section>
@@ -479,6 +642,59 @@
             </div>
           </div>
 
+          <fieldset
+            id="offline-cloud-plan-section"
+            class="payment-choice-panel full-span hidden"
+          >
+            <legend>Cloud Gallery & QR Card Option</legend>
+
+            <label class="payment-choice-option">
+              <input type="radio" name="offlineCloudPlan" value="none" />
+              <span>
+                <strong>No Cloud Service — ₹0</strong>
+                <small
+                  >Offline delivery only. No cloud gallery or guest QR.</small
+                >
+              </span>
+            </label>
+
+            <label class="payment-choice-option">
+              <input type="radio" name="offlineCloudPlan" value="7d" checked />
+              <span>
+                <strong>7-Day Free Client Preview — ₹0</strong>
+                <small>Client-only online preview for 7 days.</small>
+              </span>
+            </label>
+
+            <label class="payment-choice-option">
+              <input type="radio" name="offlineCloudPlan" value="90d" />
+              <span>
+                <strong>3 Months Cloud + 100 QR Cards — +₹1,499</strong>
+                <small>90-day client gallery and 15-day guest QR access.</small>
+              </span>
+            </label>
+
+            <label class="payment-choice-option">
+              <input type="radio" name="offlineCloudPlan" value="180d" />
+              <span>
+                <strong>6 Months Cloud + 100 QR Cards — +₹1,999</strong>
+                <small
+                  >180-day client gallery and 15-day guest QR access.</small
+                >
+              </span>
+            </label>
+
+            <label class="payment-choice-option">
+              <input type="radio" name="offlineCloudPlan" value="365d" />
+              <span>
+                <strong>12 Months Cloud + 100 QR Cards — +₹2,999</strong>
+                <small
+                  >365-day client gallery and 15-day guest QR access.</small
+                >
+              </span>
+            </label>
+          </fieldset>
+
           <label class="full-span"
             >Customer's payment choice
             <select id="offline-payment-choice" name="paymentChoice" required>
@@ -490,6 +706,10 @@
             <div>
               <span>Package + extra days</span
               ><strong id="offline-package-price">—</strong>
+            </div>
+            <div>
+              <span>Cloud Gallery Service</span>
+              <strong id="offline-cloud-preview">₹0</strong>
             </div>
             <div>
               <span>Travel cost</span

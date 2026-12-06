@@ -6,6 +6,7 @@ const AppError = require('../utils/appError');
 const sendBookingReceiptEmail = require('../utils/receiptEmailService');
 const sendBookingReceiptWhatsapp = require('../utils/receiptWhatsappService');
 const { evaluateTravelForLocation } = require('../utils/travelPricingService');
+const { resolveCloudSelection } = require('../utils/cloudPlanService');
 const {
   ADVANCE_PERCENTAGE,
   roundMoney,
@@ -272,7 +273,7 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
   if (!['advance', 'full'].includes(paymentChoice)) {
     return next(
       new AppError(
-        'Choose either the 20% advance or full package payment.',
+        'Choose either the 10% advance or full booking payment.',
         400,
       ),
     );
@@ -301,6 +302,12 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
   const eventLocation = normalizeEventLocation(req.body.eventLocation);
 
   const dayPricing = calculateMultiDayPricing(pkg, pkg.price, totalDays);
+  const cloudSelection = resolveCloudSelection(
+    pkg,
+    req.body.cloudPlan,
+    req.body.cloudRetentionDays,
+  );
+  const cloudAddonCharge = roundMoney(cloudSelection.cloudAddonCharge || 0);
 
   // Admin can optionally override extraDaysCharge for custom offline deals
   const hasManualExtraDays =
@@ -351,7 +358,9 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
   await ensureEventDatesAvailable(eventDateKeys);
 
   const basePackagePrice = dayPricing.basePackagePrice;
-  const price = roundMoney(basePackagePrice + extraDaysCharge + travelCharge);
+  const price = roundMoney(
+    basePackagePrice + extraDaysCharge + travelCharge + cloudAddonCharge,
+  );
   const advanceAmount = calculateAdvance(price);
   const initialPaymentAmount = paymentChoice === 'full' ? price : advanceAmount;
   const balanceDue = roundMoney(Math.max(price - initialPaymentAmount, 0));
@@ -369,6 +378,12 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
     extraDaysCharge,
     travelCharge,
     travelDistanceKm,
+    cloudPlan: cloudSelection.cloudPlan,
+    cloudServiceEnabled: cloudSelection.cloudServiceEnabled,
+    cloudRetentionDays: cloudSelection.cloudRetentionDays,
+    cloudAddonCharge,
+    guestAccessDays: cloudSelection.guestAccessDays,
+    qrCardsIncluded: cloudSelection.qrCardsIncluded,
     advancePercentage: ADVANCE_PERCENTAGE,
     advanceAmount,
     initialPaymentChoice: paymentChoice,
