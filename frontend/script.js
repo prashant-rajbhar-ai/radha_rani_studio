@@ -248,6 +248,7 @@ const createSlider = function (
   gap = 0,
   effect = "slide",
   seamlessLoop = false,
+  visibleCount = 1,
 ) {
   const container = document.querySelector(containerSelector);
   if (!container) return;
@@ -272,37 +273,58 @@ const createSlider = function (
   const slideParent = originalSlides[0].parentElement;
   if (!slideParent) return;
 
-  const useSeamlessLoop =
-    seamlessLoop && originalCount > 1 && effect !== "fade";
+  const requestedVisibleCount = Math.max(1, Number(visibleCount) || 1);
+
+  const cloneCount =
+    seamlessLoop && effect !== "fade" && originalCount > requestedVisibleCount
+      ? requestedVisibleCount
+      : 0;
+
+  const useSeamlessLoop = cloneCount > 0;
 
   let slides = originalSlides;
 
-  // Create duplicate slides for seamless circular navigation
   if (useSeamlessLoop) {
-    const lastClone = originalSlides[originalCount - 1].cloneNode(true);
-    const firstClone = originalSlides[0].cloneNode(true);
+    const createClone = (slide) => {
+      const clone = slide.cloneNode(true);
 
-    lastClone.dataset.sliderClone = "true";
-    firstClone.dataset.sliderClone = "true";
+      clone.dataset.sliderClone = "true";
+      clone.setAttribute("aria-hidden", "true");
 
-    lastClone.setAttribute("aria-hidden", "true");
-    firstClone.setAttribute("aria-hidden", "true");
+      return clone;
+    };
 
-    slideParent.insertBefore(lastClone, originalSlides[0]);
-    slideParent.appendChild(firstClone);
+    const leadingClones = originalSlides.slice(-cloneCount).map(createClone);
 
-    slides = [lastClone, ...originalSlides, firstClone];
+    const trailingClones = originalSlides.slice(0, cloneCount).map(createClone);
+
+    leadingClones.forEach((clone) => {
+      slideParent.insertBefore(clone, originalSlides[0]);
+    });
+
+    trailingClones.forEach((clone) => {
+      slideParent.appendChild(clone);
+    });
+
+    slides = [...leadingClones, ...originalSlides, ...trailingClones];
   }
 
-  const btnLeft = container.querySelector(".fa-chevron-left");
-  const btnRight = container.querySelector(".fa-chevron-right");
+  const btnLeft =
+    container.querySelector(".gtrbtn .btn1 .special-btn") ||
+    container.querySelector(".fa-chevron-left");
+
+  const btnRight =
+    container.querySelector(".gtrbtn .btn2 .special-btn") ||
+    container.querySelector(".fa-chevron-right");
   const dotContainer = container.querySelector(".dots");
 
-  let curSlide = useSeamlessLoop ? 1 : 0;
+  let curSlide = useSeamlessLoop ? cloneCount : 0;
   let waitingForLoopReset = false;
 
   const getDotIndex = (slide) =>
-    useSeamlessLoop ? (slide - 1 + originalCount) % originalCount : slide;
+    useSeamlessLoop
+      ? (slide - cloneCount + originalCount) % originalCount
+      : slide;
 
   const createDots = function () {
     if (!dotContainer) return;
@@ -354,7 +376,8 @@ const createSlider = function (
     curSlide = slide;
 
     waitingForLoopReset =
-      useSeamlessLoop && (curSlide === 0 || curSlide === originalCount + 1);
+      useSeamlessLoop &&
+      (curSlide < cloneCount || curSlide >= cloneCount + originalCount);
 
     goToSlide(curSlide);
     activateDot(curSlide);
@@ -388,7 +411,10 @@ const createSlider = function (
           return;
         }
 
-        const realSlide = curSlide === 0 ? originalCount : 1;
+        const realSlide =
+          curSlide < cloneCount
+            ? curSlide + originalCount
+            : curSlide - originalCount;
 
         waitingForLoopReset = false;
 
@@ -443,7 +469,7 @@ const createSlider = function (
         return;
       }
 
-      moveToSlide(useSeamlessLoop ? selectedSlide + 1 : selectedSlide);
+      moveToSlide(useSeamlessLoop ? selectedSlide + cloneCount : selectedSlide);
     },
     { signal },
   );
@@ -690,20 +716,39 @@ if (clientFeedbackForm) {
   });
 }
 
-// Tariff cards are injected from MongoDB; initialize their slider after fetch.
+// Reinitialize when switching between desktop and mobile layouts
+let tariffVisibleCount = null;
+
 function initializeTariffSlider() {
   const wrapper = document.querySelector(".tariff_wrapper");
-  if (!wrapper || !wrapper.querySelector(".col")) return;
-  if (window.innerWidth <= 840) {
-    createSlider(".tariff", ".col", 60, "slide", true);
-  }
+  if (!wrapper) return;
+
+  const cards = wrapper.querySelectorAll(":scope > .col");
+  if (!cards.length) return;
+
+  // Desktop: 3 cards
+  // Tablet and mobile: 1 card
+  const visibleCount = window.innerWidth <= 840 ? 1 : 3;
+
+  tariffVisibleCount = visibleCount;
+
+  const navigation = document.querySelector(".tariff .gtrbtn");
+  const dots = document.querySelector(".tariff .dots");
+
+  const needsNavigation = cards.length > visibleCount;
+
+  if (navigation) navigation.hidden = !needsNavigation;
+  if (dots) dots.hidden = !needsNavigation;
+
+  createSlider(".tariff", ".col", 60, "slide", true, visibleCount);
 }
 
-document.querySelector(".tariff_wrapper")?.addEventListener("click", (event) => {
-  const card = event.target.closest(".col");
-  if (!card) return;
-  document.querySelectorAll(".tariff_wrapper .col").forEach((item) => item.classList.remove("active"));
-  card.classList.add("active");
+window.addEventListener("resize", () => {
+  const newVisibleCount = window.innerWidth <= 840 ? 1 : 3;
+
+  if (newVisibleCount !== tariffVisibleCount) {
+    initializeTariffSlider();
+  }
 });
 
 ////////////////////////////////////////////
@@ -1542,9 +1587,7 @@ let maxSelectableDates = 4;
 
 function getMaxDatesForPackage(packageConfig = {}) {
   const maxDays = Number(packageConfig?.maxDays);
-  return Number.isFinite(maxDays) && maxDays > 0
-    ? Math.min(maxDays, 4)
-    : 4;
+  return Number.isFinite(maxDays) && maxDays > 0 ? Math.min(maxDays, 4) : 4;
 }
 
 const ceremonyChoices = [
@@ -1975,9 +2018,17 @@ function formatInr(amount) {
 }
 
 function escapePackageHTML(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  })[char]);
+  return String(value ?? "").replace(
+    /[&<>"']/g,
+    (char) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[char],
+  );
 }
 
 function safePackageImage(value) {
@@ -1991,13 +2042,16 @@ function renderHomepagePackageSchema(packages) {
   try {
     const schema = JSON.parse(schemaEl.textContent);
     const catalog = schema.hasOfferCatalog || {};
-    const prices = packages.map((pkg) => Number(pkg.price)).filter(Number.isFinite);
+    const prices = packages
+      .map((pkg) => Number(pkg.price))
+      .filter(Number.isFinite);
     if (prices.length) {
       const minPrice = Math.min(...prices);
       const maxPrice = Math.max(...prices);
-      schema.priceRange = minPrice === maxPrice
-        ? formatInr(minPrice)
-        : `${formatInr(minPrice)} - ${formatInr(maxPrice)}`;
+      schema.priceRange =
+        minPrice === maxPrice
+          ? formatInr(minPrice)
+          : `${formatInr(minPrice)} - ${formatInr(maxPrice)}`;
     }
     catalog.itemListElement = packages.map((pkg) => ({
       "@type": "Offer",
@@ -2019,7 +2073,8 @@ function renderHomepagePackages(packages) {
   if (!wrapper) return;
 
   if (!packages.length) {
-    wrapper.innerHTML = '<p class="package-load-message">Our packages are being updated. Please contact us for details.</p>';
+    wrapper.innerHTML =
+      '<p class="package-load-message">Our packages are being updated. Please contact us for details.</p>';
     return;
   }
 
@@ -2028,19 +2083,32 @@ function renderHomepagePackages(packages) {
   );
   const activeIndex = featuredIndex >= 0 ? featuredIndex : 0;
 
-  wrapper.innerHTML = packages.map((pkg, index) => {
-    const title = pkg.displayTitle || String(pkg.name || "").replace(/\s*package\s*$/i, "");
-    const subtitle = pkg.displaySubtitle || "Package";
-    const image = safePackageImage(pkg.imageCover);
-    const includes = Array.isArray(pkg.features) ? pkg.features : [];
-    const excludes = Array.isArray(pkg.excludedFeatures) ? pkg.excludedFeatures : [];
-    const badge = pkg.badgeText ? `<span class="badge">${escapePackageHTML(pkg.badgeText)}</span>` : "";
-    const highlight = pkg.highlightFeature ? `<div class="highlight-feature">${escapePackageHTML(pkg.highlightFeature)}</div>` : "";
-    const featureMarkup = [
-      ...includes.map((feature) => `<li class="yes">${escapePackageHTML(feature)}</li>`),
-      ...excludes.map((feature) => `<li class="no">${escapePackageHTML(feature)}</li>`),
-    ].join("");
-    return `
+  wrapper.innerHTML = packages
+    .map((pkg, index) => {
+      const title =
+        pkg.displayTitle ||
+        String(pkg.name || "").replace(/\s*package\s*$/i, "");
+      const subtitle = pkg.displaySubtitle || "Package";
+      const image = safePackageImage(pkg.imageCover);
+      const includes = Array.isArray(pkg.features) ? pkg.features : [];
+      const excludes = Array.isArray(pkg.excludedFeatures)
+        ? pkg.excludedFeatures
+        : [];
+      const badge = pkg.badgeText
+        ? `<span class="badge">${escapePackageHTML(pkg.badgeText)}</span>`
+        : "";
+      const highlight = pkg.highlightFeature
+        ? `<div class="highlight-feature">${escapePackageHTML(pkg.highlightFeature)}</div>`
+        : "";
+      const featureMarkup = [
+        ...includes.map(
+          (feature) => `<li class="yes">${escapePackageHTML(feature)}</li>`,
+        ),
+        ...excludes.map(
+          (feature) => `<li class="no">${escapePackageHTML(feature)}</li>`,
+        ),
+      ].join("");
+      return `
       <article class="col col-${index}${index === activeIndex ? " active" : ""}" data-package-id="${escapePackageHTML(pkg._id)}">
         <div class="card-top">
           ${image ? `<img src="${escapePackageHTML(image)}" alt="${escapePackageHTML(title)} photography package" loading="lazy">` : ""}
@@ -2059,7 +2127,8 @@ function renderHomepagePackages(packages) {
         </div>
         <button class="brown-button booking-btn" data-package-id="${escapePackageHTML(pkg._id)}" data-package-name="${escapePackageHTML(pkg.name)}">Book Now</button>
       </article>`;
-  }).join("");
+    })
+    .join("");
 
   renderHomepagePackageSchema(packages);
   initializeTariffSlider();
@@ -3150,221 +3219,217 @@ function setBookingButtonBusy(button, busy) {
 }
 
 tariffWrapper?.addEventListener("click", async (e) => {
-    const btn = e.target.closest(".booking-btn");
-    if (!btn || !tariffWrapper.contains(btn)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    setBookingFeedback("");
+  const btn = e.target.closest(".booking-btn");
+  if (!btn || !tariffWrapper.contains(btn)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  setBookingFeedback("");
 
-    const token = localStorage.getItem("token");
-    if (!token) {
-      setAuthFeedback(
-        loginFeedback,
-        "Please log in to continue with your booking. After signing in, select your package again.",
-        "error",
-      );
-      switchAuthForm(false);
-      openModal();
-      document.getElementById("email")?.focus();
-      return;
-    }
+  const token = localStorage.getItem("token");
+  if (!token) {
+    setAuthFeedback(
+      loginFeedback,
+      "Please log in to continue with your booking. After signing in, select your package again.",
+      "error",
+    );
+    switchAuthForm(false);
+    openModal();
+    document.getElementById("email")?.focus();
+    return;
+  }
 
-    let selectedPackage;
-    setBookingButtonBusy(btn, true);
-    try {
-      const packages = await loadAvailablePackages();
-      selectedPackage = packages.find(
-        (pkg) => pkg._id === btn.dataset.packageId,
+  let selectedPackage;
+  setBookingButtonBusy(btn, true);
+  try {
+    const packages = await loadAvailablePackages();
+    selectedPackage = packages.find((pkg) => pkg._id === btn.dataset.packageId);
+    if (!selectedPackage) {
+      throw new Error(
+        "We couldn't find the selected package. Please refresh the page and try again.",
       );
-      if (!selectedPackage) {
-        throw new Error(
-          "We couldn't find the selected package. Please refresh the page and try again.",
-        );
-      }
-    } catch (err) {
-      setBookingFeedback(err.message, "error");
-      setBookingButtonBusy(btn, false);
-      return;
     }
+  } catch (err) {
+    setBookingFeedback(err.message, "error");
     setBookingButtonBusy(btn, false);
+    return;
+  }
+  setBookingButtonBusy(btn, false);
 
-    const maxDatesAllowed = getMaxDatesForPackage(selectedPackage);
-    const eventDate = await selectEventDate(maxDatesAllowed);
-    if (!eventDate) return;
+  const maxDatesAllowed = getMaxDatesForPackage(selectedPackage);
+  const eventDate = await selectEventDate(maxDatesAllowed);
+  if (!eventDate) return;
 
-    const eventLocationWithPolicy = await collectEventLocation(selectedPackage);
+  const eventLocationWithPolicy = await collectEventLocation(selectedPackage);
 
-    if (!eventLocationWithPolicy) return;
+  if (!eventLocationWithPolicy) return;
 
-    const {
-      advancePolicyAccepted,
-      paymentChoice,
-      cloudPlan,
-      cloudRetentionDays,
-      ...eventLocation
-    } = eventLocationWithPolicy;
-    setBookingButtonBusy(btn, true);
-    setBookingFeedback("Preparing your booking. Please wait...", "info");
-    let razorpayOpened = false;
+  const {
+    advancePolicyAccepted,
+    paymentChoice,
+    cloudPlan,
+    cloudRetentionDays,
+    ...eventLocation
+  } = eventLocationWithPolicy;
+  setBookingButtonBusy(btn, true);
+  setBookingFeedback("Preparing your booking. Please wait...", "info");
+  let razorpayOpened = false;
 
-    try {
-      const activePackageId = selectedPackage._id;
-      const orderResponse = await fetch(
-        `${BOOKING_API_BASE}/create-order/${activePackageId}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            eventDate,
-            eventDateKeys: lastResolvedSchedule.map((d) => d.dateKey),
-            eventSchedule: lastResolvedSchedule,
-            eventLocation,
-            cloudPlan,
-            cloudRetentionDays,
-            advancePolicyAccepted,
-            paymentChoice,
-          }),
+  try {
+    const activePackageId = selectedPackage._id;
+    const orderResponse = await fetch(
+      `${BOOKING_API_BASE}/create-order/${activePackageId}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
         },
-      );
+        body: JSON.stringify({
+          eventDate,
+          eventDateKeys: lastResolvedSchedule.map((d) => d.dateKey),
+          eventSchedule: lastResolvedSchedule,
+          eventLocation,
+          cloudPlan,
+          cloudRetentionDays,
+          advancePolicyAccepted,
+          paymentChoice,
+        }),
+      },
+    );
 
-      const orderData = await orderResponse.json().catch(() => ({}));
-      if (!orderResponse.ok) {
-        if (orderResponse.status === 401 || orderResponse.status === 403) {
-          localStorage.removeItem("token");
-          localStorage.removeItem("userRole");
-          localStorage.removeItem("userName");
-          localStorage.removeItem("userEmail");
-          localStorage.removeItem("userPhone");
-          renderAccountNavigation();
-          setAuthFeedback(
-            loginFeedback,
-            "Your session may have expired. Please log in again to continue booking.",
-            "error",
-          );
-          switchAuthForm(false);
-          openModal();
-          return;
-        }
-        throw new Error(
-          orderData.message ||
-            "We couldn't start your booking. Please try again.",
+    const orderData = await orderResponse.json().catch(() => ({}));
+    if (!orderResponse.ok) {
+      if (orderResponse.status === 401 || orderResponse.status === 403) {
+        localStorage.removeItem("token");
+        localStorage.removeItem("userRole");
+        localStorage.removeItem("userName");
+        localStorage.removeItem("userEmail");
+        localStorage.removeItem("userPhone");
+        renderAccountNavigation();
+        setAuthFeedback(
+          loginFeedback,
+          "Your session may have expired. Please log in again to continue booking.",
+          "error",
         );
+        switchAuthForm(false);
+        openModal();
+        return;
       }
-
-      const amountDueNow = Number(
-        orderData.payment?.amountDueNow ?? orderData.order.amount / 100,
+      throw new Error(
+        orderData.message ||
+          "We couldn't start your booking. Please try again.",
       );
-      const travelSummary =
-        Number(orderData.payment?.travelCharge || 0) > 0
-          ? ` (includes ${formatInr(orderData.payment.travelCharge)} travel cost)`
-          : "";
-      const paymentChoiceLabel =
-        paymentChoice === "full"
-          ? "Full booking payment"
-          : "10% booking advance";
-      setBookingFeedback(
-        `${paymentChoiceLabel}: ${formatInr(amountDueNow)}${travelSummary}. Complete payment within ${orderData.payment?.holdMinutes || 30} minutes to reserve this date.`,
-        "info",
-      );
+    }
 
-      const options = {
-        key: orderData.key_id,
-        amount: orderData.order.amount,
-        currency: orderData.order.currency,
-        name: "Radha Rani Studio",
-        description: `${paymentChoice === "full" ? "Full booking payment" : "10% booking advance"} for ${selectedPackage.name}`,
-        image: "images/favicon-transparent.png",
-        order_id: orderData.order.id,
-        handler: async function (response) {
-          setBookingFeedback(
-            "Payment received. Verifying your payment securely...",
-            "info",
-          );
-          try {
-            const verifyResponse = await fetch(`${BOOKING_API_BASE}/verify`, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${token}`,
-              },
-              body: JSON.stringify({
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-              }),
-            });
+    const amountDueNow = Number(
+      orderData.payment?.amountDueNow ?? orderData.order.amount / 100,
+    );
+    const travelSummary =
+      Number(orderData.payment?.travelCharge || 0) > 0
+        ? ` (includes ${formatInr(orderData.payment.travelCharge)} travel cost)`
+        : "";
+    const paymentChoiceLabel =
+      paymentChoice === "full" ? "Full booking payment" : "10% booking advance";
+    setBookingFeedback(
+      `${paymentChoiceLabel}: ${formatInr(amountDueNow)}${travelSummary}. Complete payment within ${orderData.payment?.holdMinutes || 30} minutes to reserve this date.`,
+      "info",
+    );
 
-            const verifyData = await verifyResponse.json().catch(() => ({}));
-            if (verifyResponse.ok) {
-              const verifiedBooking =
-                verifyData?.booking || orderData?.booking || {};
-              setBookingFeedback(
-                verifiedBooking?.balanceDue <= 0
-                  ? "Full payment verified successfully. Your receipt is ready to view, print, or share."
-                  : "10% booking advance verified successfully. Your receipt is ready to view, print, or share.",
-                "success",
-              );
-              showBookingReceipt({
-                booking: verifiedBooking,
-                packageName: selectedPackage.name,
-                eventDate,
-                amountPaise: orderData?.order?.amount,
-                paymentId: response.razorpay_payment_id,
-                receiptEmail: verifyData?.receiptEmail,
-                receiptWhatsapp: verifyData?.receiptWhatsapp,
-              });
-            } else {
-              setBookingFeedback(
-                verifyData?.message ||
-                  "We couldn't verify your payment. Please contact Radha Rani Studio before attempting another payment.",
-                "error",
-              );
-            }
-          } catch (err) {
-            console.error("Verification Error:", err);
+    const options = {
+      key: orderData.key_id,
+      amount: orderData.order.amount,
+      currency: orderData.order.currency,
+      name: "Radha Rani Studio",
+      description: `${paymentChoice === "full" ? "Full booking payment" : "10% booking advance"} for ${selectedPackage.name}`,
+      image: "images/favicon-transparent.png",
+      order_id: orderData.order.id,
+      handler: async function (response) {
+        setBookingFeedback(
+          "Payment received. Verifying your payment securely...",
+          "info",
+        );
+        try {
+          const verifyResponse = await fetch(`${BOOKING_API_BASE}/verify`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+            }),
+          });
+
+          const verifyData = await verifyResponse.json().catch(() => ({}));
+          if (verifyResponse.ok) {
+            const verifiedBooking =
+              verifyData?.booking || orderData?.booking || {};
             setBookingFeedback(
-              "We couldn't verify your payment right now. Please contact Radha Rani Studio before attempting another payment.",
+              verifiedBooking?.balanceDue <= 0
+                ? "Full payment verified successfully. Your receipt is ready to view, print, or share."
+                : "10% booking advance verified successfully. Your receipt is ready to view, print, or share.",
+              "success",
+            );
+            showBookingReceipt({
+              booking: verifiedBooking,
+              packageName: selectedPackage.name,
+              eventDate,
+              amountPaise: orderData?.order?.amount,
+              paymentId: response.razorpay_payment_id,
+              receiptEmail: verifyData?.receiptEmail,
+              receiptWhatsapp: verifyData?.receiptWhatsapp,
+            });
+          } else {
+            setBookingFeedback(
+              verifyData?.message ||
+                "We couldn't verify your payment. Please contact Radha Rani Studio before attempting another payment.",
               "error",
             );
-          } finally {
-            setBookingButtonBusy(btn, false);
           }
+        } catch (err) {
+          console.error("Verification Error:", err);
+          setBookingFeedback(
+            "We couldn't verify your payment right now. Please contact Radha Rani Studio before attempting another payment.",
+            "error",
+          );
+        } finally {
+          setBookingButtonBusy(btn, false);
+        }
+      },
+      modal: {
+        ondismiss: function () {
+          setBookingFeedback(
+            `The payment window was closed. No advance was verified. This temporary date hold will expire automatically within ${orderData.payment?.holdMinutes || 30} minutes.`,
+            "info",
+          );
+          setBookingButtonBusy(btn, false);
         },
-        modal: {
-          ondismiss: function () {
-            setBookingFeedback(
-              `The payment window was closed. No advance was verified. This temporary date hold will expire automatically within ${orderData.payment?.holdMinutes || 30} minutes.`,
-              "info",
-            );
-            setBookingButtonBusy(btn, false);
-          },
-        },
-        prefill: {
-          name: localStorage.getItem("userName") || "",
-          email: localStorage.getItem("userEmail") || "",
-        },
-        theme: {
-          color: "#312418",
-        },
-      };
+      },
+      prefill: {
+        name: localStorage.getItem("userName") || "",
+        email: localStorage.getItem("userEmail") || "",
+      },
+      theme: {
+        color: "#312418",
+      },
+    };
 
-      const rzpWindow = new Razorpay(options);
-      razorpayOpened = true;
-      rzpWindow.open();
-    } catch (err) {
-      console.error("Checkout error flow capture:", err);
-      setBookingFeedback(
-        err.message ||
-          "We couldn't start your booking. Please check your connection and try again.",
-        "error",
-      );
-    } finally {
-      if (!razorpayOpened) setBookingButtonBusy(btn, false);
-    }
-  });
+    const rzpWindow = new Razorpay(options);
+    razorpayOpened = true;
+    rzpWindow.open();
+  } catch (err) {
+    console.error("Checkout error flow capture:", err);
+    setBookingFeedback(
+      err.message ||
+        "We couldn't start your booking. Please check your connection and try again.",
+      "error",
+    );
+  } finally {
+    if (!razorpayOpened) setBookingButtonBusy(btn, false);
+  }
+});
 
 document.querySelectorAll(".toggle-password").forEach((button) => {
   button.addEventListener("click", () => {
@@ -3468,6 +3533,7 @@ loadAvailablePackages().catch((error) => {
   console.error("Unable to render homepage packages:", error);
   const wrapper = document.querySelector(".tariff_wrapper");
   if (wrapper) {
-    wrapper.innerHTML = '<p class="package-load-message">We could not load packages right now. Please refresh the page or contact the studio.</p>';
+    wrapper.innerHTML =
+      '<p class="package-load-message">We could not load packages right now. Please refresh the page or contact the studio.</p>';
   }
 });

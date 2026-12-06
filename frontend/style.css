@@ -1135,7 +1135,6 @@ p {
   border-radius: 10px;
 }
 
-
 .tariff_wrapper .active {
   transform: scale(1.05);
   opacity: 1;
@@ -1318,7 +1317,6 @@ p {
   text-align: center;
   margin: 0;
 }
-
 
 .feedbacks .gtrbtn {
   width: 100%;
@@ -3725,7 +3723,6 @@ p {
   }
 }
 
-
 /* View All Feedbacks - Bottom Right */
 .feedback-view-all-wrapper {
   width: 100%;
@@ -3768,7 +3765,6 @@ p {
   }
 }
 
-
 .tariff_wrapper .package-card-description {
   margin: 0 18px 12px;
   color: #746b60;
@@ -3786,7 +3782,6 @@ p {
     min-width: 0;
   }
 }
-
 
 /* Tablet tariff carousel: match the swipe slider initialised up to 840px. */
 @media only screen and (min-width: 769px) and (max-width: 840px) {
@@ -3845,5 +3840,129 @@ p {
     font-size: 2rem;
     color: var(--text-dark);
     cursor: pointer;
+  }
+}
+
+/* ==========================================
+   DATABASE-DRIVEN TARIFF CAROUSEL
+========================================== */
+
+.tariff_column {
+  position: relative;
+}
+
+.tariff_wrapper {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  min-height: 0;
+  padding: 25px 0;
+  box-sizing: border-box;
+}
+
+/* Three packages visible on desktop */
+@media (min-width: 841px) {
+  .tariff_wrapper .col {
+    grid-area: 1 / 1;
+    position: relative;
+    justify-self: start;
+    align-self: stretch;
+
+    width: calc((100% - 120px) / 3);
+    min-width: 0;
+    flex: none;
+
+    opacity: 1;
+    transform: none;
+
+    transition: transform 1s cubic-bezier(0.7, 0, 0.3, 1);
+  }
+}
+
+/* ORIGINAL SIMPLE ARROW STYLE */
+.tariff .gtrbtn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+
+  width: calc(100% + 80px);
+  z-index: 30;
+
+  pointer-events: none;
+}
+
+.tariff .special-btn {
+  pointer-events: auto;
+
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+
+  padding: 0;
+  width: auto;
+  height: auto;
+
+  font-size: 2.5rem;
+  font-weight: 900;
+  color: var(--text-dark);
+
+  position: relative;
+  z-index: 10;
+
+  cursor: pointer;
+}
+
+.tariff .special-btn:hover {
+  background: transparent;
+  color: var(--text-dark);
+  transform: none;
+}
+
+/* Hide navigation when unnecessary */
+.tariff .gtrbtn[hidden],
+.tariff .dots[hidden] {
+  display: none !important;
+}
+
+/* Tablet and mobile: one package visible */
+@media (max-width: 840px) {
+  .tariff_wrapper .col {
+    grid-area: 1 / 1;
+    position: relative;
+
+    width: 82%;
+    justify-self: center;
+    align-self: stretch;
+
+    opacity: 1;
+    overflow: hidden;
+
+    transition: transform 1s cubic-bezier(0.7, 0, 0.3, 1);
+  }
+
+  .tariff .gtrbtn {
+    width: 105%;
+  }
+
+  .tariff .special-btn {
+    font-size: 2rem;
+  }
+}
+
+/* Prevent clipping of first and last package card shadows */
+@media (min-width: 841px) {
+  .tariff_wrapper {
+    padding-left: 16px;
+    padding-right: 16px;
   }
 }
