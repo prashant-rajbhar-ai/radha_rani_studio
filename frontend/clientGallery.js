@@ -77,18 +77,60 @@ function clearSession() {
   clearStatus();
 }
 
-function formatExpiryInfo(expiresAt, retentionMonths) {
+function formatExpiryInfo(expiresAt, retentionMonths, weddingDateKey) {
   const expiryDate = new Date(expiresAt);
-  const diffMs = expiryDate.getTime() - Date.now();
-  const daysLeft = Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
-  const formattedDate = expiryDate.toLocaleDateString("en-IN", {
+  const weddingStart = new Date(`${weddingDateKey}T00:00:00+05:30`);
+
+  const todayKey = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
+  const today = new Date(`${todayKey}T00:00:00+05:30`);
+  const beforeWedding = today < weddingStart;
+
+  const daysLeft = Math.max(
+    0,
+    Math.floor(
+      (Date.UTC(
+        expiryDate.getUTCFullYear(),
+        expiryDate.getUTCMonth(),
+        expiryDate.getUTCDate(),
+      ) -
+        Date.UTC(
+          today.getUTCFullYear(),
+          today.getUTCMonth(),
+          today.getUTCDate(),
+        )) /
+        86400000,
+    ),
+  );
+
+  const formattedExpiry = expiryDate.toLocaleDateString("en-IN", {
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: "Asia/Kolkata",
   });
+
+  const formattedWedding = weddingStart.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  });
+
   return {
     daysLeft,
-    label: `${retentionMonths}-Month Plan • Available until ${formattedDate} (${daysLeft} days left)`,
+    beforeWedding,
+    label: beforeWedding
+      ? `${retentionMonths}-Month Plan • Access active • ${daysLeft} days until expiry after wedding`
+      : `${retentionMonths}-Month Plan • Available until ${formattedExpiry} (${daysLeft} days left)`,
+    labelBeforeWedding:
+      `${retentionMonths}-Month Plan • Access active • ` +
+      `${retentionMonths === 12 ? "365" : retentionMonths * 30}-day countdown starts ${formattedWedding}`,
   };
 }
 
@@ -130,10 +172,14 @@ function renderActiveGallery() {
     `${gallery.items.length} media file${gallery.items.length === 1 ? "" : "s"}` +
     (gallery.clientName ? ` • Prepared for ${gallery.clientName}` : "");
 
-  const expiry = formatExpiryInfo(gallery.expiresAt, gallery.retentionMonths);
+  const expiry = formatExpiryInfo(
+    gallery.expiresAt,
+    gallery.retentionMonths,
+    gallery.weddingDateKey,
+  );
   const retentionPill = document.getElementById("active-gallery-retention");
   document.getElementById("active-gallery-expiry-text").textContent =
-    expiry.label;
+    expiry.beforeWedding ? expiry.labelBeforeWedding : expiry.label;
   retentionPill.classList.toggle("is-expiring-soon", expiry.daysLeft <= 14);
 
   renderAlbumSwitcher();

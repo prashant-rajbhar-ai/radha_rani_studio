@@ -20,14 +20,39 @@ function clearGuestStatus() {
   statusBanner.className = "booking-feedback";
 }
 
-function formatGuestExpiry(expiresAt, daysRemaining) {
+function formatGuestExpiry(expiresAt, daysRemaining, weddingDateKey) {
   const expiryDate = new Date(expiresAt);
-  const formatted = expiryDate.toLocaleDateString("en-IN", {
+  const weddingStart = new Date(`${weddingDateKey}T00:00:00+05:30`);
+
+  const todayKey = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
+  const today = new Date(`${todayKey}T00:00:00+05:30`);
+  const beforeWedding = today < weddingStart;
+
+  const formattedExpiry = expiryDate.toLocaleDateString("en-IN", {
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: "Asia/Kolkata",
   });
-  return `Guest access ends ${formatted} (${daysRemaining} day${daysRemaining === 1 ? "" : "s"} left)`;
+
+  const formattedWedding = weddingStart.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  });
+
+  if (beforeWedding) {
+    return `Guest access active • 15-day download period starts ${formattedWedding}`;
+  }
+
+  return `Guest access ends ${formattedExpiry} (${daysRemaining} days left)`;
 }
 
 function renderGuestPhotos(data) {
@@ -43,8 +68,14 @@ function renderGuestPhotos(data) {
   document.getElementById("guest-expiry-text").textContent = formatGuestExpiry(
     data.guestAccessExpiresAt,
     daysLeft,
+    data.weddingDateKey,
   );
-  pill.classList.toggle("is-expiring-soon", daysLeft <= 5);
+  const weddingStart = new Date(`${data.weddingDateKey}T00:00:00+05:30`);
+
+  pill.classList.toggle(
+    "is-expiring-soon",
+    Date.now() >= weddingStart.getTime() && daysLeft <= 5,
+  );
 
   if (!guestPhotos.length) {
     photosGrid.innerHTML = "";

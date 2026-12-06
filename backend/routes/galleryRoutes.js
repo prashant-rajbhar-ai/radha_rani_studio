@@ -75,19 +75,17 @@ function getIndiaDateKey(value) {
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
-function getGuestAccessExpiryFromWeddingDate(booking) {
+function getBookingWeddingDateKey(booking) {
   const scheduledEvents = (
     Array.isArray(booking.eventSchedule) ? booking.eventSchedule : []
   )
     .filter(event => /^\d{4}-\d{2}-\d{2}$/.test(String(event.dateKey || '')))
     .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
 
-  // Prefer the actual Wedding date for multi-day bookings.
   const weddingEvent = scheduledEvents.find(event =>
     /wedding/i.test(String(event.eventLabel || '')),
   );
 
-  // Fallback: final scheduled event, then legacy eventDate.
   const weddingDateKey =
     weddingEvent?.dateKey ||
     scheduledEvents[scheduledEvents.length - 1]?.dateKey ||
@@ -95,34 +93,53 @@ function getGuestAccessExpiryFromWeddingDate(booking) {
     getIndiaDateKey(booking.eventDate);
 
   if (!weddingDateKey || !/^\d{4}-\d{2}-\d{2}$/.test(weddingDateKey)) {
-    throw new Error('A valid wedding date is required for guest sharing.');
+    throw new Error('A valid wedding date is required.');
   }
 
+  return weddingDateKey;
+}
+
+function getExpiryFromWeddingDate(booking, days) {
+  const weddingDateKey = getBookingWeddingDateKey(booking);
   const [year, month, day] = weddingDateKey.split('-').map(Number);
 
-  // Expire at the end of the 15th day after the wedding, in IST.
-  const expiryDate = new Date(Date.UTC(year, month - 1, day + 15));
-
+  // Calculate expiry at the end of the specified day in IST.
+  const expiryDate = new Date(Date.UTC(year, month - 1, day + days));
   const expiryDateKey = expiryDate.toISOString().slice(0, 10);
 
   return new Date(`${expiryDateKey}T23:59:59.999+05:30`);
 }
 
+function getGuestAccessExpiryFromWeddingDate(booking) {
+  return getExpiryFromWeddingDate(booking, 15);
+}
+
 function getEffectiveCloudExpiry(booking) {
-  if (booking.cloudExpiresAt) {
-    return new Date(booking.cloudExpiresAt);
-  }
   const rawDays =
     booking.cloudRetentionDays !== undefined &&
     booking.cloudRetentionDays !== null
       ? Number(booking.cloudRetentionDays)
       : 7;
-  const anchor = booking.galleryPublishedAt
-    ? new Date(booking.galleryPublishedAt)
-    : booking.eventDate
-      ? new Date(booking.eventDate)
-      : new Date(booking.createdAt || Date.now());
-  return new Date(anchor.getTime() + rawDays * 24 * 60 * 60 * 1000);
+
+  if (rawDays <= 0) return null;
+
+  try {
+    // Client gallery retention always starts from the wedding date.
+    return getExpiryFromWeddingDate(booking, rawDays);
+  } catch (error) {
+    // Legacy fallback for bookings without a valid wedding date.
+    if (booking.cloudExpiresAt) {
+      return new Date(booking.cloudExpiresAt);
+    }
+
+    const anchor = booking.galleryPublishedAt
+      ? new Date(booking.galleryPublishedAt)
+      : booking.eventDate
+        ? new Date(booking.eventDate)
+        : new Date(booking.createdAt || Date.now());
+
+    return new Date(anchor.getTime() + rawDays * 86400000);
+  }
 }
 
 async function listSignedAlbum(prefix, albumName, expiresIn = 3600) {
@@ -331,6 +348,7 @@ router.get('/client', protect, async (req, res) => {
         folderPrefix: basePrefix,
         title: booking.package?.name || 'Wedding Gallery',
         clientName: booking.clientDetails?.name || req.user?.name || '',
+        weddingDateKey: getBookingWeddingDateKey(booking),
         guestAccessCode: booking.guestAccessCode || '',
         guestAccessApproved: Boolean(booking.guestAccessApproved),
         guestAccessDays: booking.guestAccessDays || 0,
@@ -459,11 +477,8 @@ router.patch(
           : 7;
 
       if (req.body.publishGallery && effectiveDays > 0) {
-        const now = new Date();
-        booking.galleryPublishedAt = now;
-        booking.cloudExpiresAt = new Date(
-          now.getTime() + effectiveDays * 24 * 60 * 60 * 1000,
-        );
+        booking.galleryPublishedAt = new Date();
+        booking.cloudExpiresAt = getEffectiveCloudExpiry(booking);
       }
 
       if (req.body.approved !== undefined) {
@@ -514,6 +529,7 @@ router.patch(
         data: {
           bookingId: String(booking._id),
           folderPrefix: getBookingGalleryPrefix(booking),
+          weddingDateKey: getBookingWeddingDateKey(booking),
           cloudPlan: booking.cloudPlan || '7d',
           cloudServiceEnabled: booking.cloudServiceEnabled !== false,
           cloudRetentionDays: effectiveDays,
