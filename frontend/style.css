@@ -3966,3 +3966,45 @@ p {
     padding-right: 16px;
   }
 }
+
+/* Wider tariff cards on mobile and tablet */
+@media (max-width: 840px) {
+  .tariff_wrapper .col {
+    width: 94%;
+  }
+}
+
+/* Fix dynamic feedback carousel height */
+@media (max-width: 768px) {
+  .feedbacks,
+  .feedbacks-track {
+    height: auto;
+    min-height: 0;
+  }
+
+  /* Keep inactive and cloned slides out of normal flow */
+  .feedbacks .feedbacks-track > .feed {
+    position: absolute;
+  }
+
+  /* Let the currently active slide determine the height */
+  .feedbacks .feedbacks-track > .feed.active {
+    position: relative;
+  }
+
+  .feedbacks .feed-description {
+    min-width: 0;
+    width: 100%;
+    align-items: stretch;
+  }
+
+  .feedbacks .feed-description p {
+    width: 100%;
+    white-space: normal;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    height: auto;
+    max-height: none;
+    display: block;
+  }
+}
