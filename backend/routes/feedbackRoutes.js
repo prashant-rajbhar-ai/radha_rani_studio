@@ -6,9 +6,9 @@ const router = express.Router();
 // GET /api/v1/feedbacks — fetch approved client feedbacks
 router.get('/', async (req, res, next) => {
   try {
-    const feedbacks = await Feedback.find({ isApproved: true })
-      .sort({ createdAt: -1 })
-      .limit(20);
+    const feedbacks = await Feedback.find({ isApproved: true }).sort({
+      createdAt: -1,
+    });
 
     res.status(200).json({
       status: 'success',

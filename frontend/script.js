@@ -593,7 +593,10 @@ async function initDynamicFeedbackSection() {
 
     if (res.ok && Array.isArray(list) && list.length > 0) {
       if (dots) dots.innerHTML = "";
-      track.innerHTML = list
+      // Show only the 5 latest approved feedbacks on homepage
+      const homepageFeedbacks = list.slice(0, 5);
+
+      track.innerHTML = homepageFeedbacks
         .map((item, index) => buildFeedbackSlideMarkup(item, index))
         .join("");
       updateSchemaRatings(list);
@@ -666,7 +669,9 @@ if (clientFeedbackForm) {
         updatedList.length > 0
       ) {
         if (dots) dots.innerHTML = "";
-        track.innerHTML = updatedList
+        const homepageFeedbacks = updatedList.slice(0, 5);
+
+        track.innerHTML = homepageFeedbacks
           .map((item, index) => buildFeedbackSlideMarkup(item, index))
           .join("");
         createSlider(".feedbacks", ".feed", 20, "slide", true);

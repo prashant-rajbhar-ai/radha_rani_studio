@@ -1,0 +1,226 @@
+.feedback-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 22px 7%;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+}
+
+.feedback-brand {
+  font-family: "Roboto Slab", serif;
+  font-size: 23px;
+  font-weight: 700;
+  color: #312418;
+  text-decoration: none;
+}
+
+.feedback-back-button {
+  padding: 12px 18px;
+  border: 2px solid #312418;
+  border-radius: 7px;
+  color: #312418;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.all-feedbacks-page {
+  width: 88%;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.feedback-page-intro {
+  text-align: center;
+  padding: 85px 15px 55px;
+}
+
+.feedback-page-intro > span {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  color: #a47a35;
+}
+
+.feedback-page-intro h1 {
+  font-family: "Roboto Slab", serif;
+  font-size: clamp(30px, 5vw, 48px);
+  margin: 18px 0;
+}
+
+.feedback-page-intro > p {
+  max-width: 650px;
+  margin: 0 auto;
+  color: #777;
+  line-height: 1.8;
+}
+
+.feedback-overall-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 25px;
+  padding: 12px 22px;
+  background: #f8f4eb;
+  border-radius: 30px;
+  color: #312418;
+}
+
+.feedback-overall-rating i {
+  color: #d6a52d;
+}
+
+.all-feedbacks-section {
+  padding: 30px 0 70px;
+}
+
+.all-feedbacks-heading {
+  margin-bottom: 30px;
+  text-align: center;
+}
+
+.all-feedbacks-heading h2 {
+  font-family: "Roboto Slab", serif;
+  font-size: clamp(23px, 4vw, 32px);
+}
+
+.all-feedbacks-heading p {
+  color: #777;
+}
+
+.all-feedbacks-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 25px;
+}
+
+.feedback-review-card {
+  background: #fff;
+  padding: 30px;
+  border-radius: 12px;
+  box-shadow: 0 5px 22px rgba(0, 0, 0, 0.08);
+  border: 1px solid #eee9df;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.feedback-review-stars {
+  color: #d6a52d;
+  font-size: 17px;
+  letter-spacing: 3px;
+}
+
+.feedback-review-quote {
+  color: #555;
+  font-size: 15px;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+
+.feedback-review-client {
+  margin-top: auto;
+  padding-top: 15px;
+  border-top: 1px solid #eee9df;
+}
+
+.feedback-review-client h3 {
+  font-family: "Roboto Slab", serif;
+  font-size: 17px;
+  margin-bottom: 5px;
+}
+
+.feedback-review-client span {
+  color: #888;
+  font-size: 13px;
+}
+
+.feedback-loading,
+.feedback-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 50px 15px;
+  color: #777;
+}
+
+.feedback-error {
+  color: #b42318;
+  text-align: center;
+}
+
+.feedback-page-cta {
+  text-align: center;
+  padding: 55px 20px;
+  margin-bottom: 60px;
+  background: #f8f4eb;
+  border-radius: 15px;
+}
+
+.feedback-page-cta h2 {
+  font-family: "Roboto Slab", serif;
+}
+
+.feedback-page-cta p {
+  color: #777;
+  margin: 15px 0 25px;
+}
+
+.feedback-cta-button {
+  display: inline-block;
+  padding: 14px 25px;
+  background: #312418;
+  color: white;
+  border-radius: 6px;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.feedback-page-footer {
+  padding: 25px 15px;
+  text-align: center;
+  background: #312418;
+  color: white;
+}
+
+.feedback-page-footer a {
+  display: inline-block;
+  color: #e7c77b;
+  margin-top: 10px;
+}
+
+@media (max-width: 700px) {
+  .feedback-page-header {
+    padding: 16px 5%;
+  }
+
+  .feedback-brand {
+    font-size: 17px;
+  }
+
+  .feedback-back-button {
+    padding: 10px;
+    font-size: 12px;
+  }
+
+  .all-feedbacks-page {
+    width: 90%;
+  }
+
+  .feedback-page-intro {
+    padding: 60px 5px 35px;
+  }
+
+  .all-feedbacks-grid {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  .feedback-review-card {
+    padding: 23px;
+  }
+
+  .feedback-page-cta {
+    padding: 40px 18px;
+  }
+}

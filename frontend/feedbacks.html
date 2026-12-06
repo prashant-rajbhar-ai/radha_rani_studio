@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <meta
+      name="description"
+      content="Read customer reviews and experiences with Radha Rani Studio."
+    />
+
+    <title>Customer Feedbacks | Radha Rani Studio</title>
+
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="feedbacks.css" />
+
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
+    />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+
+    <link
+      href="https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+
+  <body>
+    <header class="feedback-page-header">
+      <a href="./index.html" class="feedback-brand"> Radha Rani Studio </a>
+
+      <a href="./index.html" class="feedback-back-button">
+        <i class="fa-solid fa-arrow-left"></i>
+        Back to Home
+      </a>
+    </header>
+
+    <main class="all-feedbacks-page">
+      <section class="feedback-page-intro">
+        <span>OUR CLIENTS' EXPERIENCES</span>
+        <h1>What Our Clients Say</h1>
+        <p>
+          Every celebration has a story. Read what our clients say about their
+          experience with Radha Rani Studio.
+        </p>
+
+        <div class="feedback-overall-rating" id="overall-rating">
+          <i class="fa-solid fa-star"></i>
+          <span id="average-rating">--</span>
+          <span id="total-reviews">Loading reviews...</span>
+        </div>
+      </section>
+
+      <section class="all-feedbacks-section">
+        <div class="all-feedbacks-heading">
+          <h2>All Customer Feedbacks</h2>
+          <p id="feedback-count">Loading feedbacks...</p>
+        </div>
+
+        <div class="all-feedbacks-grid" id="all-feedbacks-grid">
+          <div class="feedback-loading">
+            <i class="fa-solid fa-spinner fa-spin"></i>
+            Loading customer feedbacks...
+          </div>
+        </div>
+
+        <p class="feedback-error" id="feedback-error"></p>
+      </section>
+
+      <section class="feedback-page-cta">
+        <h2>Have We Captured Your Special Moments?</h2>
+        <p>We would love to hear about your experience with us.</p>
+
+        <a href="./index.html#feedbacks" class="feedback-cta-button">
+          Share Your Feedback
+        </a>
+      </section>
+    </main>
+
+    <footer class="feedback-page-footer">
+      <p>© 2026 Radha Rani Studio. All Rights Reserved.</p>
+      <a href="./index.html">Visit Our Homepage</a>
+    </footer>
+
+    <script src="feedbacks.js"></script>
+  </body>
+</html>
