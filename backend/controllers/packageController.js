@@ -4,7 +4,7 @@ const catchAsync = require('./../utils/catchAsync');
 const AppError = require('./../utils/appError');
 
 const EDITABLE_FIELDS = [
-  'name', 'price', 'summary', 'description', 'displayTitle',
+  'name', 'price', 'description', 'displayTitle',
   'displaySubtitle', 'priceLabel', 'badgeText', 'highlightFeature',
   'displayOrder', 'features', 'excludedFeatures', 'imageCover', 'images',
   'includedDays', 'extraDayRate', 'maxDays', 'cloudServiceEligible', 'active',
@@ -85,6 +85,9 @@ exports.updatePackage = catchAsync(async (req, res, next) => {
   if (nextIncluded > nextMax) return next(new AppError('Included event days cannot exceed maximum event days.', 400));
 
   Object.assign(pkg, payload);
+  // Summary was not part of the original package cards. Clear the legacy field
+  // on edit so it remains blank in MongoDB as well as hidden in the UI.
+  pkg.summary = '';
   // Persist the one-time catalogue migration marker so intentionally empty
   // feature lists are not repopulated with legacy defaults on later reads.
   pkg.catalogueVersion = 2;

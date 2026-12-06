@@ -1588,7 +1588,6 @@ footer {
 .package-checkbox-label { display: flex !important; align-items: center; gap: 9px !important; min-height: 40px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px; }
 .package-checkbox-label input { width: 16px; height: 16px; margin: 0; accent-color: var(--green); }
 .package-load-message { width: 100%; padding: 35px 15px; text-align: center; color: var(--muted); }
-.package-card-summary { margin: 12px 15px 0; font-size: 12px; line-height: 1.5; color: #746b60; }
 @media (max-width: 600px) {
   .package-management-panel { padding: 16px; }
   .package-management-panel .panel-heading-actions { align-items: stretch; }

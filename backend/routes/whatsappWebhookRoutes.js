@@ -443,15 +443,14 @@ async function sendPackagesReply(from, lang = 'en') {
     const dbPackages = await Package.find({ active: { $ne: false } })
       .sort({ displayOrder: 1, price: 1 })
       .limit(8)
-      .select('name displayTitle price summary includedDays maxDays');
+      .select('name displayTitle price includedDays maxDays');
 
     if (dbPackages.length > 0) {
       packageLines = dbPackages.map(pkg => {
         const displayName = pkg.displayTitle || pkg.name;
         const maxDays = Number(pkg.maxDays || 1);
         const dayLabel = maxDays === 1 ? '1 event day' : `up to ${maxDays} event days`;
-        const summary = String(pkg.summary || '').trim().slice(0, 110);
-        return `• *${displayName}* — ₹${Number(pkg.price || 0).toLocaleString('en-IN')} (${dayLabel})${summary ? `\n${summary}` : ''}`;
+        return `• *${displayName}* — ₹${Number(pkg.price || 0).toLocaleString('en-IN')} (${dayLabel})`;
       });
     }
   } catch (_) {

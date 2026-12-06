@@ -2002,7 +2002,7 @@ function renderHomepagePackageSchema(packages) {
     catalog.itemListElement = packages.map((pkg) => ({
       "@type": "Offer",
       name: pkg.name,
-      description: pkg.summary || pkg.description || "",
+      description: pkg.description || "",
       price: String(pkg.price),
       priceCurrency: "INR",
       availability: "https://schema.org/InStock",
@@ -2050,7 +2050,6 @@ function renderHomepagePackages(packages) {
             <h3>${escapePackageHTML(subtitle)}</h3>
           </div>
         </div>
-        ${pkg.summary ? `<p class="package-card-summary">${escapePackageHTML(pkg.summary)}</p>` : ""}
         ${pkg.description ? `<p class="package-card-description">${escapePackageHTML(pkg.description)}</p>` : ""}
         <ul>${featureMarkup || "<li>No features listed. Contact us for details.</li>"}</ul>
         ${highlight}

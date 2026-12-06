@@ -16,10 +16,12 @@ const packageSchema = new mongoose.Schema(
       required: [true, 'A package must have a price'],
       min: [1, 'A package price must be greater than zero']
     },
+    // Retained as an optional legacy field for backwards compatibility.
+    // The homepage, admin editor and WhatsApp package list do not use it.
     summary: {
       type: String,
       trim: true,
-      required: [true, 'A package must have a summary description'],
+      default: '',
       maxlength: [240, 'Package summary must be 240 characters or fewer']
     },
     description: {

@@ -1636,7 +1636,7 @@
     const status = pkg.active ? "Active" : "Inactive";
     return `
       <tr>
-        <td><div class="package-name-cell"><strong>${escapeAdminText(pkg.name)}</strong><span>${escapeAdminText(pkg.displayTitle || pkg.name)} · ${escapeAdminText(pkg.summary || "")}</span></div></td>
+        <td><div class="package-name-cell"><strong>${escapeAdminText(pkg.name)}</strong><span>${escapeAdminText(pkg.displayTitle || pkg.name)}</span></div></td>
         <td>${money(pkg.price)}</td>
         <td>${Number(pkg.includedDays || 1)} included / ${Number(pkg.maxDays || 1)} max</td>
         <td>${pkg.cloudServiceEligible ? "Eligible" : "Not eligible"}</td>
@@ -1699,7 +1699,6 @@
     $("package-display-title").value = pkg?.displayTitle || (pkg?.name || "").replace(/\s*package\s*$/i, "");
     $("package-display-subtitle").value = pkg?.displaySubtitle || "Package";
     $("package-price").value = pkg?.price ?? "";
-    $("package-summary").value = pkg?.summary || "";
     $("package-description").value = pkg?.description || "";
     $("package-image-cover").value = pkg?.imageCover || "";
     $("package-images").value = (pkg?.images || []).join("\n");
@@ -1732,7 +1731,6 @@
       displayTitle: $("package-display-title").value.trim(),
       displaySubtitle: $("package-display-subtitle").value.trim(),
       price: Number($("package-price").value),
-      summary: $("package-summary").value.trim(),
       description: $("package-description").value.trim(),
       imageCover: $("package-image-cover").value.trim(),
       images: splitLines($("package-images").value),
