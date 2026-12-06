@@ -93,7 +93,8 @@ body {
 
 /* Enable custom horizontal swipe handling */
 .slider,
-.feedbacks-track {
+.feedbacks-track,
+.tariff_wrapper {
   touch-action: pan-y;
 }
 

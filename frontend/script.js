@@ -247,6 +247,7 @@ const createSlider = function (
   slideSelector,
   gap = 0,
   effect = "slide",
+  seamlessLoop = false,
 ) {
   const container = document.querySelector(containerSelector);
   if (!container) return;
@@ -254,114 +255,251 @@ const createSlider = function (
   if (container._sliderController) {
     container._sliderController.abort();
   }
+
+  container
+    .querySelectorAll('[data-slider-clone="true"]')
+    .forEach((clone) => clone.remove());
+
   const controller = new AbortController();
   const { signal } = controller;
   container._sliderController = controller;
 
-  const slides = container.querySelectorAll(slideSelector);
-  if (!slides.length) return;
+  const originalSlides = Array.from(container.querySelectorAll(slideSelector));
+
+  if (!originalSlides.length) return;
+
+  const originalCount = originalSlides.length;
+  const slideParent = originalSlides[0].parentElement;
+  if (!slideParent) return;
+
+  const useSeamlessLoop =
+    seamlessLoop && originalCount > 1 && effect !== "fade";
+
+  let slides = originalSlides;
+
+  // Create duplicate slides for seamless circular navigation
+  if (useSeamlessLoop) {
+    const lastClone = originalSlides[originalCount - 1].cloneNode(true);
+    const firstClone = originalSlides[0].cloneNode(true);
+
+    lastClone.dataset.sliderClone = "true";
+    firstClone.dataset.sliderClone = "true";
+
+    lastClone.setAttribute("aria-hidden", "true");
+    firstClone.setAttribute("aria-hidden", "true");
+
+    slideParent.insertBefore(lastClone, originalSlides[0]);
+    slideParent.appendChild(firstClone);
+
+    slides = [lastClone, ...originalSlides, firstClone];
+  }
+
   const btnLeft = container.querySelector(".fa-chevron-left");
   const btnRight = container.querySelector(".fa-chevron-right");
   const dotContainer = container.querySelector(".dots");
 
-  let curSlide = 0;
-  const maxSlide = slides.length;
+  let curSlide = useSeamlessLoop ? 1 : 0;
+  let waitingForLoopReset = false;
+
+  const getDotIndex = (slide) =>
+    useSeamlessLoop ? (slide - 1 + originalCount) % originalCount : slide;
 
   const createDots = function () {
     if (!dotContainer) return;
+
     dotContainer.innerHTML = "";
-    slides.forEach((_, i) => {
+
+    originalSlides.forEach((_, index) => {
       dotContainer.insertAdjacentHTML(
         "beforeend",
-        `<button type="button" class="dots__dot" data-slide="${i}"></button>`,
+        `<button type="button" class="dots__dot" data-slide="${index}"></button>`,
       );
     });
   };
 
   const activateDot = function (slide) {
     if (!dotContainer) return;
+
     dotContainer
       .querySelectorAll(".dots__dot")
       .forEach((dot) => dot.classList.remove("dots__dot--active"));
 
     const activeDot = dotContainer.querySelector(
-      `.dots__dot[data-slide="${slide}"]`,
+      `.dots__dot[data-slide="${getDotIndex(slide)}"]`,
     );
-    if (activeDot) activeDot.classList.add("dots__dot--active");
+
+    activeDot?.classList.add("dots__dot--active");
   };
 
   const activateSlide = function (slide) {
-    slides.forEach((s) => s.classList.remove("active"));
-    if (slides[slide]) slides[slide].classList.add("active");
+    slides.forEach((item) => item.classList.remove("active"));
+    slides[slide]?.classList.add("active");
   };
 
   const goToSlide = function (slide) {
-    slides.forEach((s, i) => {
+    slides.forEach((item, index) => {
       if (effect === "fade") {
-        s.style.transform = "translateX(0)";
+        item.style.transform = "translateX(0)";
       } else {
-        s.style.transform = `translateX(calc(${100 * (i - slide)}% + ${gap * (i - slide)}px))`;
+        const offset = index - slide;
+
+        item.style.transform = `translateX(calc(${100 * offset}% + ${gap * offset}px))`;
       }
     });
   };
 
-  const nextSlide = function () {
-    curSlide = (curSlide + 1) % maxSlide;
+  const moveToSlide = function (slide) {
+    if (waitingForLoopReset) return;
+
+    curSlide = slide;
+
+    waitingForLoopReset =
+      useSeamlessLoop && (curSlide === 0 || curSlide === originalCount + 1);
+
     goToSlide(curSlide);
     activateDot(curSlide);
     activateSlide(curSlide);
+  };
+
+  const nextSlide = function () {
+    moveToSlide(
+      useSeamlessLoop ? curSlide + 1 : (curSlide + 1) % originalCount,
+    );
   };
 
   const prevSlide = function () {
-    curSlide = (curSlide - 1 + maxSlide) % maxSlide;
-    goToSlide(curSlide);
-    activateDot(curSlide);
-    activateSlide(curSlide);
+    moveToSlide(
+      useSeamlessLoop
+        ? curSlide - 1
+        : (curSlide - 1 + originalCount) % originalCount,
+    );
   };
 
-  goToSlide(0);
-  createDots();
-  activateDot(0);
-  activateSlide(0);
-
-  if (btnRight) btnRight.addEventListener("click", nextSlide, { signal });
-  if (btnLeft) btnLeft.addEventListener("click", prevSlide, { signal });
-
-  if (dotContainer) {
-    dotContainer.addEventListener(
-      "click",
-      function (e) {
-        if (e.target.classList.contains("dots__dot")) {
-          curSlide = Number(e.target.dataset.slide);
-          goToSlide(curSlide);
-          activateDot(curSlide);
-          activateSlide(curSlide);
+  // Seamlessly reset from duplicate slides to original slides
+  if (useSeamlessLoop) {
+    slideParent.addEventListener(
+      "transitionend",
+      (event) => {
+        if (
+          !waitingForLoopReset ||
+          event.propertyName !== "transform" ||
+          event.target !== slides[curSlide]
+        ) {
+          return;
         }
+
+        const realSlide = curSlide === 0 ? originalCount : 1;
+
+        waitingForLoopReset = false;
+
+        const previousTransitions = slides.map((item) => item.style.transition);
+
+        slides.forEach((item) => {
+          item.style.transition = "none";
+        });
+
+        curSlide = realSlide;
+
+        goToSlide(curSlide);
+        activateDot(curSlide);
+        activateSlide(curSlide);
+
+        // Apply the reset without showing a reverse animation
+        void slideParent.offsetWidth;
+
+        slides.forEach((item, index) => {
+          item.style.transition = previousTransitions[index];
+        });
       },
       { signal },
     );
   }
 
-  let startX = 0;
-  let endX = 0;
+  goToSlide(curSlide);
+  createDots();
+  activateDot(curSlide);
+  activateSlide(curSlide);
+
+  btnRight?.addEventListener("click", nextSlide, { signal });
+  btnLeft?.addEventListener("click", prevSlide, { signal });
+
+  dotContainer?.addEventListener(
+    "click",
+    (event) => {
+      const dot =
+        event.target instanceof Element
+          ? event.target.closest(".dots__dot")
+          : null;
+
+      if (!dot || !dotContainer.contains(dot)) return;
+
+      const selectedSlide = Number(dot.dataset.slide);
+
+      if (
+        !Number.isInteger(selectedSlide) ||
+        selectedSlide < 0 ||
+        selectedSlide >= originalCount
+      ) {
+        return;
+      }
+
+      moveToSlide(useSeamlessLoop ? selectedSlide + 1 : selectedSlide);
+    },
+    { signal },
+  );
+
+  // Touch swipe navigation
+  let startX = null;
+  let startY = null;
 
   container.addEventListener(
     "touchstart",
-    (e) => {
-      startX = e.touches[0].clientX;
+    (event) => {
+      if (event.touches.length !== 1) {
+        startX = null;
+        startY = null;
+        return;
+      }
+
+      startX = event.touches[0].clientX;
+      startY = event.touches[0].clientY;
     },
     { passive: true, signal },
   );
 
   container.addEventListener(
     "touchend",
-    (e) => {
-      endX = e.changedTouches[0].clientX;
-      const threshold = 50;
-      if (startX - endX > threshold) nextSlide();
-      if (endX - startX > threshold) prevSlide();
+    (event) => {
+      if (startX === null || startY === null) return;
+
+      const touch = event.changedTouches[0];
+
+      const initialX = startX;
+      const initialY = startY;
+
+      startX = null;
+      startY = null;
+
+      if (!touch) return;
+
+      const deltaX = touch.clientX - initialX;
+      const deltaY = touch.clientY - initialY;
+
+      if (Math.abs(deltaX) > 50 && Math.abs(deltaX) > Math.abs(deltaY) * 1.2) {
+        if (deltaX < 0) nextSlide();
+        else prevSlide();
+      }
     },
-    { signal },
+    { passive: true, signal },
+  );
+
+  container.addEventListener(
+    "touchcancel",
+    () => {
+      startX = null;
+      startY = null;
+    },
+    { passive: true, signal },
   );
 };
 
@@ -464,7 +602,7 @@ async function initDynamicFeedbackSection() {
     console.warn("Falling back to default feedback slides:", err);
   }
 
-  createSlider(".feedbacks", ".feed", 20);
+  createSlider(".feedbacks", ".feed", 20, "slide", true);
 }
 
 initDynamicFeedbackSection();
@@ -531,7 +669,7 @@ if (clientFeedbackForm) {
         track.innerHTML = updatedList
           .map((item, index) => buildFeedbackSlideMarkup(item, index))
           .join("");
-        createSlider(".feedbacks", ".feed", 20);
+        createSlider(".feedbacks", ".feed", 20, "slide", true);
       }
     } catch (err) {
       if (feedbackSubmitStatus) {
@@ -549,9 +687,8 @@ if (clientFeedbackForm) {
 
 // Initialize Tariff slider
 // createSlider('.tariff', '.col', 0);
-
-if (window.innerWidth <= 768) {
-  createSlider(".tariff", ".col", 60);
+if (window.innerWidth <= 840) {
+  createSlider(".tariff", ".col", 60, "slide", true);
 }
 
 // Active class for tariff section
