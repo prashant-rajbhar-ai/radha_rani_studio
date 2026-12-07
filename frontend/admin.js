@@ -2372,6 +2372,31 @@
   });
 
   $("refresh-btn").addEventListener("click", refresh);
+  const homepageQrBtn = $("download-homepage-qr-btn");
+
+  homepageQrBtn.addEventListener("click", async () => {
+    const originalText = homepageQrBtn.textContent;
+
+    try {
+      homepageQrBtn.disabled = true;
+      homepageQrBtn.textContent = "Preparing QR...";
+
+      if (typeof window.downloadHomepageQrPng !== "function") {
+        throw new Error("Homepage QR generator is not loaded.");
+      }
+
+      await window.downloadHomepageQrPng();
+
+      showMessage("Homepage QR downloaded successfully.", "success");
+    } catch (error) {
+      console.error("Homepage QR download failed:", error);
+      showMessage("Unable to download homepage QR. Please try again.", "error");
+    } finally {
+      homepageQrBtn.disabled = false;
+      homepageQrBtn.textContent = originalText;
+    }
+  });
+
   $("logout-btn").addEventListener("click", () => {
     closeWhatsappInbox();
     ["token", "userRole", "userName", "userEmail"].forEach((key) =>

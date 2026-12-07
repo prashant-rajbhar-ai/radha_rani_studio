@@ -36,29 +36,25 @@
     roundedRect(ctx, x, y, outer, outer, moduleSize * 1.6);
     ctx.fill();
 
-    // Rounded white inner ring
-    ctx.fillStyle = QR_LIGHT;
+    // Inner white rounded square
     roundedRect(
       ctx,
-      x + inset,
-      y + inset,
-      outer - inset * 2,
-      outer - inset * 2,
+      x + moduleSize,
+      y + moduleSize,
+      size - moduleSize * 2,
+      size - moduleSize * 2,
       moduleSize * 1.1,
     );
-    ctx.fill();
 
-    // Rounded dark centre
-    ctx.fillStyle = QR_DARK;
+    // Centre dark rounded square
     roundedRect(
       ctx,
-      x + inset * 2,
-      y + inset * 2,
-      outer - inset * 4,
-      outer - inset * 4,
+      x + moduleSize * 2,
+      y + moduleSize * 2,
+      size - moduleSize * 4,
+      size - moduleSize * 4,
       moduleSize * 0.8,
     );
-    ctx.fill();
   }
 
   function drawDottedMatrix(canvas, matrix) {
@@ -175,3 +171,8 @@
     link.remove();
   };
 })();
+
+// Generate a homepage QR using the same branded QR design.
+window.downloadHomepageQrPng = function () {
+  return window.downloadGuestQrPng("https://radharanistudio.in/", "Homepage");
+};
