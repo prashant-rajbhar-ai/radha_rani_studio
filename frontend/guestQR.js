@@ -29,32 +29,35 @@
 
   function drawFinder(ctx, x, y, moduleSize) {
     const outer = moduleSize * 7;
-    const inset = moduleSize;
 
-    // More circular outer frame
+    // Outer dark rounded square
     ctx.fillStyle = QR_DARK;
     roundedRect(ctx, x, y, outer, outer, moduleSize * 1.6);
     ctx.fill();
 
     // Inner white rounded square
+    ctx.fillStyle = QR_LIGHT;
     roundedRect(
       ctx,
       x + moduleSize,
       y + moduleSize,
-      size - moduleSize * 2,
-      size - moduleSize * 2,
+      outer - moduleSize * 2,
+      outer - moduleSize * 2,
       moduleSize * 1.1,
     );
+    ctx.fill();
 
     // Centre dark rounded square
+    ctx.fillStyle = QR_DARK;
     roundedRect(
       ctx,
       x + moduleSize * 2,
       y + moduleSize * 2,
-      size - moduleSize * 4,
-      size - moduleSize * 4,
+      outer - moduleSize * 4,
+      outer - moduleSize * 4,
       moduleSize * 0.8,
     );
+    ctx.fill();
   }
 
   function drawDottedMatrix(canvas, matrix) {
@@ -172,7 +175,6 @@
   };
 })();
 
-// Generate a homepage QR using the same branded QR design.
 window.downloadHomepageQrPng = function () {
   return window.downloadGuestQrPng("https://radharanistudio.in/", "Homepage");
 };

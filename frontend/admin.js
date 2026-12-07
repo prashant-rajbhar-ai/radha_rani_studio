@@ -2387,10 +2387,13 @@
 
       await window.downloadHomepageQrPng();
 
-      showMessage("Homepage QR downloaded successfully.", "success");
+      setFeedback("Homepage QR downloaded successfully.", "dashboard-feedback");
     } catch (error) {
       console.error("Homepage QR download failed:", error);
-      showMessage("Unable to download homepage QR. Please try again.", "error");
+      setFeedback(
+        "Unable to download homepage QR. Please try again.",
+        "dashboard-feedback",
+      );
     } finally {
       homepageQrBtn.disabled = false;
       homepageQrBtn.textContent = originalText;
