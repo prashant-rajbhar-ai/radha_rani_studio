@@ -3980,7 +3980,7 @@ p {
 
 @media (max-width: 768px) {
   .feedbacks {
-    height: 550px;
+    height: auto;
     min-height: 0;
   }
 
@@ -4029,6 +4029,7 @@ p {
     overflow-wrap: anywhere;
     display: block;
   }
+  
 }
 
 /* ==========================================
