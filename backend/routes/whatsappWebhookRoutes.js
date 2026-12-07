@@ -1,5 +1,6 @@
 const express = require('express');
 const axios = require('axios');
+const { AsyncLocalStorage } = require('async_hooks');
 const Booking = require('../models/bookingModel');
 const Package = require('../models/packageModel');
 const WhatsAppMessage = require('../models/whatsappMessageModel');
@@ -9,6 +10,7 @@ const {
 } = require('../controllers/whatsappInboxController');
 
 const router = express.Router();
+const waRequestContext = new AsyncLocalStorage();
 
 // In-memory conversation state per WhatsApp phone number (resets if server restarts)
 const chatSessions = new Map();
@@ -136,9 +138,10 @@ const COPY = {
 };
 
 function getWhatsAppConfig() {
+  const store = waRequestContext.getStore();
   return {
     token: process.env.WHATSAPP_ACCESS_TOKEN,
-    phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID,
+    phoneNumberId: store?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID,
     apiVersion: process.env.WHATSAPP_API_VERSION || 'v21.0',
   };
 }
@@ -450,7 +453,8 @@ async function sendPackagesReply(from, lang = 'en') {
       packageLines = dbPackages.map(pkg => {
         const displayName = pkg.displayTitle || pkg.name;
         const maxDays = Number(pkg.maxDays || 1);
-        const dayLabel = maxDays === 1 ? '1 event day' : `up to ${maxDays} event days`;
+        const dayLabel =
+          maxDays === 1 ? '1 event day' : `up to ${maxDays} event days`;
         return `• *${displayName}* — ₹${Number(pkg.price || 0).toLocaleString('en-IN')} (${dayLabel})`;
       });
     }
@@ -485,332 +489,348 @@ router.get('/', (req, res) => {
 router.post('/', async (req, res) => {
   res.sendStatus(200); // Acknowledge Meta immediately
 
-  try {
-    const entry = req.body?.entry?.[0];
-    const change = entry?.changes?.[0]?.value;
-    const message = change?.messages?.[0];
-    if (!message) return;
+  const entry = req.body?.entry?.[0];
+  const change = entry?.changes?.[0]?.value;
+  const inboundPhoneNumberId =
+    change?.metadata?.phone_number_id || process.env.WHATSAPP_PHONE_NUMBER_ID;
 
-    const from = message.from;
-    const contact = change?.contacts?.[0];
-    const customerName = contact?.profile?.name || '';
-    const buttonId =
-      message.interactive?.button_reply?.id ||
-      message.interactive?.list_reply?.id ||
-      '';
-    const buttonTitle =
-      message.button?.text ||
-      message.interactive?.button_reply?.title ||
-      message.interactive?.list_reply?.title ||
-      '';
-    const textBody = message.text?.body || '';
+  await waRequestContext.run(
+    { phoneNumberId: inboundPhoneNumberId },
+    async () => {
+      try {
+        const message = change?.messages?.[0];
+        if (!message) return;
 
-    const loggedBody =
-      textBody ||
-      buttonTitle ||
-      message.image?.caption ||
-      message.video?.caption ||
-      message.document?.caption ||
-      `[${message.type || 'media'} message]`;
+        const from = message.from;
+        const contact = change?.contacts?.[0];
+        const customerName = contact?.profile?.name || '';
+        const buttonId =
+          message.interactive?.button_reply?.id ||
+          message.interactive?.list_reply?.id ||
+          '';
+        const buttonTitle =
+          message.button?.text ||
+          message.interactive?.button_reply?.title ||
+          message.interactive?.list_reply?.title ||
+          '';
+        const textBody = message.text?.body || '';
 
-    await logWhatsappMessage({
-      waId: from,
-      customerName,
-      direction: 'inbound',
-      senderType: 'customer',
-      type: message.type || 'text',
-      body: loggedBody,
-      metaMessageId: message.id,
-      timestamp: message.timestamp
-        ? new Date(Number(message.timestamp) * 1000)
-        : new Date(),
-    }).catch(err =>
-      console.error('Failed to log inbound WA message:', err.message),
-    );
+        const loggedBody =
+          textBody ||
+          buttonTitle ||
+          message.image?.caption ||
+          message.video?.caption ||
+          message.document?.caption ||
+          `[${message.type || 'media'} message]`;
 
-    const incoming = `${buttonId} ${buttonTitle} ${textBody}`
-      .trim()
-      .toLowerCase();
-
-    const parsedDateKeys = parseUserEventDates(textBody);
-    const prevSession = chatSessions.get(from) || {};
-    let lang = await getUserLanguage(from, prevSession);
-    let session = { ...prevSession, lang };
-
-    // 0a. User tapped English / हिन्दी button or explicitly typed "english" / "hindi"
-    const requestedLang = parseExplicitLanguageSwitch(buttonId, textBody);
-    if (requestedLang && parsedDateKeys.length === 0) {
-      lang = await setUserLanguage(from, session, requestedLang);
-      session = {
-        ...session,
-        lang,
-        awaitingDate: false,
-        humanHandoffUntil: 0,
-      };
-      chatSessions.set(from, session);
-      await sendActionMenu(from, lang);
-      return;
-    }
-
-    // 0b. Greetings or language change always show Welcome + English/हिन्दी buttons first
-    if (
-      [
-        'hi',
-        'hello',
-        'hey',
-        'start',
-        'namaste',
-        'नमस्ते',
-        'language',
-        'change language',
-        'भाषा',
-        'भाषा बदलें',
-      ].includes(incoming)
-    ) {
-      chatSessions.set(from, {
-        ...session,
-        awaitingDate: false,
-        humanHandoffUntil: 0,
-      });
-      await sendWelcomeWithLanguageButtons(from);
-      return;
-    }
-
-    // Pause auto-prompt if customer asked for the team OR admin replied within the last 2 hours
-    const cleanWaId = String(from || '').replace(/\D/g, '');
-    const recentAdminReply = await WhatsAppMessage.exists({
-      waId: cleanWaId,
-      direction: 'outbound',
-      senderType: 'admin',
-      timestamp: { $gte: new Date(Date.now() - HUMAN_HANDOFF_MS) },
-    });
-    const isHumanHandoffActive =
-      (session.humanHandoffUntil && session.humanHandoffUntil > Date.now()) ||
-      Boolean(recentAdminReply);
-
-    // 0c. First-time user who hasn't selected a language yet -> ask language first
-    if (!lang) {
-      if (isHumanHandoffActive) return;
-      await sendWelcomeWithLanguageButtons(from);
-      return;
-    }
-
-    const t = COPY[lang];
-
-    // Menu shortcut shows options in their chosen language
-    if (['menu', 'मेनू'].includes(incoming)) {
-      chatSessions.set(from, {
-        ...session,
-        awaitingDate: false,
-        humanHandoffUntil: 0,
-      });
-      await sendActionMenu(from, lang);
-      return;
-    }
-
-    // 1. Check live date availability whenever the customer sends 1 or more dates
-    if (parsedDateKeys.length > 0) {
-      const todayKey = getIstTodayKey();
-      const pastDates = parsedDateKeys.filter(k => k < todayKey);
-      const upcomingDates = parsedDateKeys.filter(k => k >= todayKey);
-
-      if (upcomingDates.length === 0) {
-        await sendInteractiveButtons(
-          from,
-          t.pastDate(formatDisplayDate(pastDates[0], lang)),
-          [
-            { id: 'BTN_PACKAGES', title: t.btnPackages },
-            { id: 'BTN_TEAM', title: t.btnTeam },
-          ],
+        await logWhatsappMessage({
+          waId: from,
+          customerName,
+          direction: 'inbound',
+          senderType: 'customer',
+          type: message.type || 'text',
+          body: loggedBody,
+          metaMessageId: message.id,
+          timestamp: message.timestamp
+            ? new Date(Number(message.timestamp) * 1000)
+            : new Date(),
+        }).catch(err =>
+          console.error('Failed to log inbound WA message:', err.message),
         );
-        return;
-      }
 
-      const checks = await Promise.all(
-        upcomingDates.map(async key => ({
-          key,
-          display: formatDisplayDate(key, lang),
-          available: await isDateAvailable(key),
-        })),
-      );
+        const incoming = `${buttonId} ${buttonTitle} ${textBody}`
+          .trim()
+          .toLowerCase();
 
-      const availableKeys = checks.filter(c => c.available).map(c => c.key);
+        const parsedDateKeys = parseUserEventDates(textBody);
+        const prevSession = chatSessions.get(from) || {};
+        let lang = await getUserLanguage(from, prevSession);
+        let session = { ...prevSession, lang };
 
-      if (checks.length === 1) {
-        const only = checks[0];
-        if (only.available) {
+        // 0a. User tapped English / हिन्दी button or explicitly typed "english" / "hindi"
+        const requestedLang = parseExplicitLanguageSwitch(buttonId, textBody);
+        if (requestedLang && parsedDateKeys.length === 0) {
+          lang = await setUserLanguage(from, session, requestedLang);
+          session = {
+            ...session,
+            lang,
+            awaitingDate: false,
+            humanHandoffUntil: 0,
+          };
+          chatSessions.set(from, session);
+          await sendActionMenu(from, lang);
+          return;
+        }
+
+        // 0b. Greetings or language change always show Welcome + English/हिन्दी buttons first
+        if (
+          [
+            'hi',
+            'hello',
+            'hey',
+            'start',
+            'namaste',
+            'नमस्ते',
+            'language',
+            'change language',
+            'भाषा',
+            'भाषा बदलें',
+          ].includes(incoming)
+        ) {
           chatSessions.set(from, {
             ...session,
-            selectedDateKeys: [only.key],
             awaitingDate: false,
+            humanHandoffUntil: 0,
           });
+          await sendWelcomeWithLanguageButtons(from);
+          return;
+        }
+
+        // Pause auto-prompt if customer asked for the team OR admin replied within the last 2 hours
+        const cleanWaId = String(from || '').replace(/\D/g, '');
+        const recentAdminReply = await WhatsAppMessage.exists({
+          waId: cleanWaId,
+          direction: 'outbound',
+          senderType: 'admin',
+          timestamp: { $gte: new Date(Date.now() - HUMAN_HANDOFF_MS) },
+        });
+        const isHumanHandoffActive =
+          (session.humanHandoffUntil &&
+            session.humanHandoffUntil > Date.now()) ||
+          Boolean(recentAdminReply);
+
+        // 0c. First-time user who hasn't selected a language yet -> ask language first
+        if (!lang) {
+          if (isHumanHandoffActive) return;
+          await sendWelcomeWithLanguageButtons(from);
+          return;
+        }
+
+        const t = COPY[lang];
+
+        // Menu shortcut shows options in their chosen language
+        if (['menu', 'मेनू'].includes(incoming)) {
+          chatSessions.set(from, {
+            ...session,
+            awaitingDate: false,
+            humanHandoffUntil: 0,
+          });
+          await sendActionMenu(from, lang);
+          return;
+        }
+
+        // 1. Check live date availability whenever the customer sends 1 or more dates
+        if (parsedDateKeys.length > 0) {
+          const todayKey = getIstTodayKey();
+          const pastDates = parsedDateKeys.filter(k => k < todayKey);
+          const upcomingDates = parsedDateKeys.filter(k => k >= todayKey);
+
+          if (upcomingDates.length === 0) {
+            await sendInteractiveButtons(
+              from,
+              t.pastDate(formatDisplayDate(pastDates[0], lang)),
+              [
+                { id: 'BTN_PACKAGES', title: t.btnPackages },
+                { id: 'BTN_TEAM', title: t.btnTeam },
+              ],
+            );
+            return;
+          }
+
+          const checks = await Promise.all(
+            upcomingDates.map(async key => ({
+              key,
+              display: formatDisplayDate(key, lang),
+              available: await isDateAvailable(key),
+            })),
+          );
+
+          const availableKeys = checks.filter(c => c.available).map(c => c.key);
+
+          if (checks.length === 1) {
+            const only = checks[0];
+            if (only.available) {
+              chatSessions.set(from, {
+                ...session,
+                selectedDateKeys: [only.key],
+                awaitingDate: false,
+              });
+
+              await sendInteractiveButtons(
+                from,
+                t.singleAvailable(only.display, buildBookingUrl([only.key])),
+                [
+                  { id: 'BTN_BOOK_NOW', title: t.btnBookNow },
+                  { id: 'BTN_PACKAGES', title: t.btnPackages },
+                  { id: 'BTN_TEAM', title: t.btnTeam },
+                ],
+              );
+            } else {
+              chatSessions.set(from, { ...session, awaitingDate: true });
+
+              await sendInteractiveButtons(from, t.singleBooked(only.display), [
+                { id: 'BTN_AVAILABILITY', title: t.btnAvailability },
+                { id: 'BTN_PACKAGES', title: t.btnPackages },
+                { id: 'BTN_TEAM', title: t.btnTeam },
+              ]);
+            }
+            return;
+          }
+
+          const statusLines = checks.map(c =>
+            c.available
+              ? t.multiAvailableLine(c.display)
+              : t.multiBookedLine(c.display),
+          );
+
+          if (availableKeys.length > 0) {
+            chatSessions.set(from, {
+              ...session,
+              selectedDateKeys: availableKeys,
+              awaitingDate: false,
+            });
+
+            await sendInteractiveButtons(
+              from,
+              [
+                t.multiHeader,
+                '',
+                ...statusLines,
+                '',
+                t.multiReserveSuffix(
+                  availableKeys.length > 1,
+                  buildBookingUrl(availableKeys),
+                ),
+              ].join('\n'),
+              [
+                { id: 'BTN_BOOK_NOW', title: t.btnBookNow },
+                { id: 'BTN_PACKAGES', title: t.btnPackages },
+                { id: 'BTN_TEAM', title: t.btnTeam },
+              ],
+            );
+          } else {
+            chatSessions.set(from, { ...session, awaitingDate: true });
+            await sendInteractiveButtons(
+              from,
+              [
+                t.multiHeader,
+                '',
+                ...statusLines,
+                '',
+                t.multiNoneAvailableSuffix,
+              ].join('\n'),
+              [
+                { id: 'BTN_AVAILABILITY', title: t.btnAvailability },
+                { id: 'BTN_PACKAGES', title: t.btnPackages },
+                { id: 'BTN_TEAM', title: t.btnTeam },
+              ],
+            );
+          }
+          return;
+        }
+
+        // 2. Packages button or keyword
+        if (
+          buttonId === 'BTN_PACKAGES' ||
+          incoming.includes('explore packages') ||
+          incoming.includes('explore wedding packages') ||
+          incoming.includes('पैकेज') ||
+          incoming.includes('package') ||
+          incoming.includes('price') ||
+          incoming.includes('tariff')
+        ) {
+          chatSessions.set(from, {
+            ...session,
+            awaitingDate: false,
+            humanHandoffUntil: 0,
+          });
+          await sendPackagesReply(from, lang);
+          return;
+        }
+
+        // 3. Check Availability button or keyword
+        if (
+          buttonId === 'BTN_AVAILABILITY' ||
+          incoming.includes('check availability') ||
+          incoming.includes('availability') ||
+          incoming.includes('तारीख जांचें') ||
+          incoming.includes('उपलब्धता')
+        ) {
+          chatSessions.set(from, {
+            ...session,
+            awaitingDate: true,
+            humanHandoffUntil: 0,
+          });
+          await sendTextMessage(from, t.askDates);
+          return;
+        }
+
+        // 4. Book a Date button or keyword
+        if (
+          buttonId === 'BTN_BOOK_NOW' ||
+          incoming.includes('book a date') ||
+          incoming.includes('book now') ||
+          incoming.includes('booking') ||
+          incoming.includes('तारीख बुक करें') ||
+          incoming.includes('बुक')
+        ) {
+          const savedKeys = Array.isArray(session.selectedDateKeys)
+            ? session.selectedDateKeys
+            : [];
+          const dateNote = savedKeys.length
+            ? ` (${savedKeys.map(k => formatDisplayDate(k, lang)).join(', ')})`
+            : '';
+          const bookingUrl = buildBookingUrl(savedKeys);
 
           await sendInteractiveButtons(
             from,
-            t.singleAvailable(only.display, buildBookingUrl([only.key])),
+            t.bookNowBody(dateNote, bookingUrl),
             [
-              { id: 'BTN_BOOK_NOW', title: t.btnBookNow },
               { id: 'BTN_PACKAGES', title: t.btnPackages },
+              { id: 'BTN_AVAILABILITY', title: t.btnAvailability },
               { id: 'BTN_TEAM', title: t.btnTeam },
             ],
           );
-        } else {
-          chatSessions.set(from, { ...session, awaitingDate: true });
-
-          await sendInteractiveButtons(from, t.singleBooked(only.display), [
-            { id: 'BTN_AVAILABILITY', title: t.btnAvailability },
-            { id: 'BTN_PACKAGES', title: t.btnPackages },
-            { id: 'BTN_TEAM', title: t.btnTeam },
-          ]);
+          return;
         }
-        return;
-      }
 
-      const statusLines = checks.map(c =>
-        c.available
-          ? t.multiAvailableLine(c.display)
-          : t.multiBookedLine(c.display),
-      );
+        // 5. Talk to Our Team button or keyword (pauses auto-welcome so admin can chat freely)
+        if (
+          buttonId === 'BTN_TEAM' ||
+          incoming.includes('talk to our team') ||
+          incoming.includes('टीम') ||
+          incoming.includes('team') ||
+          incoming.includes('call')
+        ) {
+          chatSessions.set(from, {
+            ...session,
+            awaitingDate: false,
+            humanHandoffUntil: Date.now() + HUMAN_HANDOFF_MS,
+          });
+          await sendTextMessage(from, t.teamReply);
+          return;
+        }
 
-      if (availableKeys.length > 0) {
-        chatSessions.set(from, {
-          ...session,
-          selectedDateKeys: availableKeys,
-          awaitingDate: false,
-        });
+        // 6. If user was prompted for a date but typed an invalid format
+        if (session.awaitingDate) {
+          await sendTextMessage(from, t.invalidDate);
+          return;
+        }
 
-        await sendInteractiveButtons(
-          from,
-          [
-            t.multiHeader,
-            '',
-            ...statusLines,
-            '',
-            t.multiReserveSuffix(
-              availableKeys.length > 1,
-              buildBookingUrl(availableKeys),
-            ),
-          ].join('\n'),
-          [
-            { id: 'BTN_BOOK_NOW', title: t.btnBookNow },
-            { id: 'BTN_PACKAGES', title: t.btnPackages },
-            { id: 'BTN_TEAM', title: t.btnTeam },
-          ],
-        );
-      } else {
-        chatSessions.set(from, { ...session, awaitingDate: true });
-        await sendInteractiveButtons(
-          from,
-          [
-            t.multiHeader,
-            '',
-            ...statusLines,
-            '',
-            t.multiNoneAvailableSuffix,
-          ].join('\n'),
-          [
-            { id: 'BTN_AVAILABILITY', title: t.btnAvailability },
-            { id: 'BTN_PACKAGES', title: t.btnPackages },
-            { id: 'BTN_TEAM', title: t.btnTeam },
-          ],
+        if (isHumanHandoffActive) {
+          return;
+        }
+
+        // 7. Default fallback menu in the user's chosen language
+        await sendActionMenu(from, lang);
+      } catch (err) {
+        console.error(
+          'WhatsApp webhook error:',
+          err.response?.data || err.message,
         );
       }
-      return;
-    }
-
-    // 2. Packages button or keyword
-    if (
-      buttonId === 'BTN_PACKAGES' ||
-      incoming.includes('explore packages') ||
-      incoming.includes('explore wedding packages') ||
-      incoming.includes('पैकेज') ||
-      incoming.includes('package') ||
-      incoming.includes('price') ||
-      incoming.includes('tariff')
-    ) {
-      chatSessions.set(from, {
-        ...session,
-        awaitingDate: false,
-        humanHandoffUntil: 0,
-      });
-      await sendPackagesReply(from, lang);
-      return;
-    }
-
-    // 3. Check Availability button or keyword
-    if (
-      buttonId === 'BTN_AVAILABILITY' ||
-      incoming.includes('check availability') ||
-      incoming.includes('availability') ||
-      incoming.includes('तारीख जांचें') ||
-      incoming.includes('उपलब्धता')
-    ) {
-      chatSessions.set(from, {
-        ...session,
-        awaitingDate: true,
-        humanHandoffUntil: 0,
-      });
-      await sendTextMessage(from, t.askDates);
-      return;
-    }
-
-    // 4. Book a Date button or keyword
-    if (
-      buttonId === 'BTN_BOOK_NOW' ||
-      incoming.includes('book a date') ||
-      incoming.includes('book now') ||
-      incoming.includes('booking') ||
-      incoming.includes('तारीख बुक करें') ||
-      incoming.includes('बुक')
-    ) {
-      const savedKeys = Array.isArray(session.selectedDateKeys)
-        ? session.selectedDateKeys
-        : [];
-      const dateNote = savedKeys.length
-        ? ` (${savedKeys.map(k => formatDisplayDate(k, lang)).join(', ')})`
-        : '';
-      const bookingUrl = buildBookingUrl(savedKeys);
-
-      await sendInteractiveButtons(from, t.bookNowBody(dateNote, bookingUrl), [
-        { id: 'BTN_PACKAGES', title: t.btnPackages },
-        { id: 'BTN_AVAILABILITY', title: t.btnAvailability },
-        { id: 'BTN_TEAM', title: t.btnTeam },
-      ]);
-      return;
-    }
-
-    // 5. Talk to Our Team button or keyword (pauses auto-welcome so admin can chat freely)
-    if (
-      buttonId === 'BTN_TEAM' ||
-      incoming.includes('talk to our team') ||
-      incoming.includes('टीम') ||
-      incoming.includes('team') ||
-      incoming.includes('call')
-    ) {
-      chatSessions.set(from, {
-        ...session,
-        awaitingDate: false,
-        humanHandoffUntil: Date.now() + HUMAN_HANDOFF_MS,
-      });
-      await sendTextMessage(from, t.teamReply);
-      return;
-    }
-
-    // 6. If user was prompted for a date but typed an invalid format
-    if (session.awaitingDate) {
-      await sendTextMessage(from, t.invalidDate);
-      return;
-    }
-
-    if (isHumanHandoffActive) {
-      return;
-    }
-
-    // 7. Default fallback menu in the user's chosen language
-    await sendActionMenu(from, lang);
-  } catch (err) {
-    console.error('WhatsApp webhook error:', err.response?.data || err.message);
-  }
+    },
+  );
 });
 
 module.exports = router;

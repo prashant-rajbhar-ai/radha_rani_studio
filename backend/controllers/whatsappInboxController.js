@@ -4,7 +4,7 @@ const AppError = require('../utils/appError');
 
 const GRAPH_VERSION = process.env.WHATSAPP_API_VERSION || 'v27.0';
 const PHONE_NUMBER_ID =
-  process.env.WHATSAPP_PHONE_NUMBER_ID || '1410598058806512';
+  process.env.WHATSAPP_PHONE_NUMBER_ID || '1453005081234417';
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 
 function normalizeWaId(raw = '') {
@@ -37,7 +37,9 @@ async function logWhatsappMessage({
 
   const doc = {
     waId: cleanWaId,
-    customerName: String(customerName || '').trim().slice(0, 120),
+    customerName: String(customerName || '')
+      .trim()
+      .slice(0, 120),
     direction,
     senderType,
     type: String(type || 'text'),
@@ -140,6 +142,7 @@ exports.getConversations = catchAsync(async (req, res) => {
 });
 
 // GET /api/v1/whatsapp/admin/conversations/:waId/messages
+// GET /api/v1/whatsapp/admin/conversations/:waId/messages
 exports.getConversationMessages = catchAsync(async (req, res, next) => {
   const waId = normalizeWaId(req.params.waId);
   if (!waId) {
@@ -151,10 +154,13 @@ exports.getConversationMessages = catchAsync(async (req, res, next) => {
     { $set: { readByAdmin: true } },
   );
 
-  const messages = await WhatsAppMessage.find({ waId })
-    .sort({ timestamp: 1 })
+  // Fetch the latest 200 messages first, then reverse to chronological order
+  const latestMessages = await WhatsAppMessage.find({ waId })
+    .sort({ timestamp: -1, _id: -1 })
     .limit(200)
     .lean();
+
+  const messages = latestMessages.reverse();
 
   const lastInbound = [...messages]
     .reverse()
