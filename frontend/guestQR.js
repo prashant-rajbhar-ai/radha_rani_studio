@@ -64,7 +64,7 @@
     const size = matrix.size;
     const moduleSize = QR_SIZE / (size + QUIET_ZONE_MODULES * 2);
     const offset = moduleSize * QUIET_ZONE_MODULES;
-    const dotRadius = moduleSize * 0.43;
+    const dotRadius = moduleSize * 0.47;
 
     canvas.width = QR_SIZE;
     canvas.height = QR_SIZE;
