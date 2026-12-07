@@ -24,6 +24,10 @@ const summaryTotalDue = document.getElementById("summary-total-due");
 const bookingsLoading = document.getElementById("bookings-loading");
 const bookingsEmpty = document.getElementById("bookings-empty");
 const bookingsList = document.getElementById("bookings-list");
+const cancellationModal = document.getElementById("cancellation-request-modal");
+const cancellationForm = document.getElementById("cancellation-request-form");
+const cancellationSubmitBtn = document.getElementById("cancellation-request-submit");
+let activeCancellationBookingId = "";
 
 const CLOUD_PLAN_LABELS = {
   none: "No Cloud Service (Offline Delivery Only)",
@@ -154,7 +158,9 @@ function syncAuthView() {
 }
 
 function renderSummary(bookings) {
-  const active = bookings.filter((b) => b.paymentStatus !== "cancelled");
+  const active = bookings.filter((b) =>
+    b.paymentStatus !== "cancelled" && b.bookingStatus !== "cancelled",
+  );
   const totalPaid = active.reduce(
     (sum, b) => sum + Number(b.amountPaid || 0),
     0,
@@ -190,14 +196,28 @@ function buildBookingCard(booking) {
       ? Math.max(Number(booking.balanceDue), 0)
       : Math.max(totalPrice - amountPaid, 0);
 
-  const isCancelled = booking.paymentStatus === "cancelled";
+  const bookingStatus =
+    booking.paymentStatus === "cancelled"
+      ? "cancelled"
+      : booking.bookingStatus || "confirmed";
+  const isCancelled =
+    bookingStatus === "cancelled" || booking.paymentStatus === "cancelled";
+  const isCancellationPending = bookingStatus === "cancellation_requested";
+  const latestCancellationRequest = Array.isArray(booking.cancellationRequests)
+    ? booking.cancellationRequests[booking.cancellationRequests.length - 1]
+    : null;
+  const canRequestCancellation =
+    !booking.isDemo &&
+    bookingStatus === "confirmed" &&
+    ["paid", "partially_paid"].includes(booking.paymentStatus);
   const isPaid =
     !isCancelled && (booking.paymentStatus === "paid" || balanceDue <= 0);
   const canPayBalance =
     !isCancelled &&
+    !isCancellationPending &&
     booking.paymentStatus === "partially_paid" &&
     balanceDue > 0;
-  const canDownloadReceipt = !isCancelled && amountPaid > 0;
+  const canDownloadReceipt = booking.paymentStatus !== "cancelled" && amountPaid > 0;
   const hasCloudGallery =
     !isCancelled &&
     booking.cloudServiceEnabled !== false &&
@@ -205,14 +225,18 @@ function buildBookingCard(booking) {
 
   const statusText = isCancelled
     ? "CANCELLED"
-    : isPaid
-      ? "FULLY PAID"
-      : "PARTIALLY PAID";
+    : isCancellationPending
+      ? "CANCELLATION PENDING"
+      : isPaid
+        ? "FULLY PAID"
+        : "PARTIALLY PAID";
   const statusClass = isCancelled
     ? "is-cancelled"
-    : isPaid
-      ? "is-paid"
-      : "is-partial";
+    : isCancellationPending
+      ? "is-cancellation-pending"
+      : isPaid
+        ? "is-paid"
+        : "is-partial";
 
   const scheduleChips = getScheduleChips(booking)
     .map((label) => `<span class="date-chip">${escapeHtml(label)}</span>`)
@@ -264,6 +288,14 @@ function buildBookingCard(booking) {
       </div>
     `
     : "";
+
+  const cancellationRequestMarkup = isCancellationPending
+    ? `<div class="cancellation-state-note is-pending"><strong>Cancellation request submitted</strong><span>Your event date remains reserved while the studio reviews your request.</span></div>`
+    : latestCancellationRequest?.status === "rejected"
+      ? `<div class="cancellation-state-note is-rejected"><strong>Previous cancellation request was not approved</strong><span>${escapeHtml(latestCancellationRequest.adminNote || "Your booking remains confirmed. Contact the studio if you need assistance.")}</span></div>`
+      : isCancelled
+        ? `<div class="cancellation-state-note is-cancelled"><strong>Booking cancelled</strong><span>Refund status: ${escapeHtml(String(booking.refundStatus || "not_applicable").replace(/_/g, " "))}${Number(booking.refundAmount || 0) > 0 ? ` · ${escapeHtml(formatInr(booking.refundAmount))}` : ""}</span></div>`
+        : "";
 
   const card = document.createElement("article");
   card.className = "booking-card";
@@ -339,6 +371,7 @@ function buildBookingCard(booking) {
     </div>
 
     ${historyMarkup}
+    ${cancellationRequestMarkup}
 
     <div class="booking-card-actions">
       <div class="action-buttons">
@@ -355,6 +388,14 @@ function buildBookingCard(booking) {
             ? `<button type="button" class="btn-outline js-download-receipt" data-booking-id="${escapeHtml(bookingId)}">
                 <i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i>
                 Download PDF Receipt
+              </button>`
+            : ""
+        }
+        ${
+          canRequestCancellation
+            ? `<button type="button" class="btn-cancel-booking js-request-cancellation" data-booking-id="${escapeHtml(bookingId)}" data-package-name="${escapeHtml(packageName)}" data-event-date="${escapeHtml(getScheduleChips(booking).join(", "))}">
+                <i class="fa-solid fa-calendar-xmark" aria-hidden="true"></i>
+                Request Cancellation
               </button>`
             : ""
         }
@@ -625,8 +666,83 @@ async function handlePayRemainingBalance(button) {
   }
 }
 
+function openCancellationModal(button) {
+  activeCancellationBookingId = button.dataset.bookingId || "";
+  const dateLabel = button.dataset.eventDate || "";
+  const context = document.getElementById("cancellation-booking-context");
+  if (context) context.textContent = `${button.dataset.packageName || "Your booking"}${dateLabel ? ` · ${dateLabel}` : ""}`;
+  cancellationForm?.reset();
+  setBanner(document.getElementById("cancellation-request-feedback"), "");
+  cancellationModal?.classList.remove("hidden");
+  cancellationModal?.setAttribute("aria-hidden", "false");
+}
+
+function closeCancellationModal() {
+  cancellationModal?.classList.add("hidden");
+  cancellationModal?.setAttribute("aria-hidden", "true");
+  activeCancellationBookingId = "";
+}
+
+async function submitCancellationRequest(event) {
+  event.preventDefault();
+  const token = localStorage.getItem("token");
+  if (!token || !activeCancellationBookingId) return;
+  if (!cancellationForm?.reportValidity()) return;
+
+  cancellationSubmitBtn.disabled = true;
+  cancellationSubmitBtn.textContent = "Submitting…";
+  const feedback = document.getElementById("cancellation-request-feedback");
+  setBanner(feedback, "Sending your cancellation request…", "info");
+  const formData = new FormData(cancellationForm);
+
+  try {
+    const response = await fetch(
+      `${BOOKING_API_BASE}/${encodeURIComponent(activeCancellationBookingId)}/cancellation-requests`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          reason: String(formData.get("reason") || "").trim(),
+          note: String(formData.get("note") || "").trim(),
+        }),
+      },
+    );
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401 || response.status === 403) {
+      clearSession();
+      closeCancellationModal();
+      syncAuthView();
+      setBanner(loginStatus, "Your session expired. Please sign in again.", "error");
+      return;
+    }
+    if (!response.ok) throw new Error(data.message || "Unable to submit cancellation request.");
+
+    closeCancellationModal();
+    setBanner(
+      dashboardStatus,
+      data.message || "Cancellation request submitted. Your booking remains reserved until review.",
+      "success",
+    );
+    await loadMyBookings();
+  } catch (error) {
+    setBanner(feedback, error.message || "Cancellation request failed.", "error");
+  } finally {
+    cancellationSubmitBtn.disabled = false;
+    cancellationSubmitBtn.textContent = "Submit Request";
+  }
+}
+
 // Event delegation for booking card buttons
 bookingsList?.addEventListener("click", (event) => {
+  const cancellationBtn = event.target.closest(".js-request-cancellation");
+  if (cancellationBtn) {
+    openCancellationModal(cancellationBtn);
+    return;
+  }
+
   const payBtn = event.target.closest(".js-pay-balance");
   if (payBtn) {
     handlePayRemainingBalance(payBtn);
@@ -638,6 +754,13 @@ bookingsList?.addEventListener("click", (event) => {
     handleDownloadReceipt(receiptBtn);
   }
 });
+
+document.getElementById("cancellation-modal-close")?.addEventListener("click", closeCancellationModal);
+document.getElementById("cancellation-modal-cancel")?.addEventListener("click", closeCancellationModal);
+cancellationModal?.addEventListener("click", (event) => {
+  if (event.target === cancellationModal) closeCancellationModal();
+});
+cancellationForm?.addEventListener("submit", submitCancellationRequest);
 
 // Login form handler
 loginForm?.addEventListener("submit", async (e) => {

@@ -5,6 +5,7 @@ const catchAsync = require('../utils/catchAsync');
 const AppError = require('../utils/appError');
 const sendBookingReceiptEmail = require('../utils/receiptEmailService');
 const sendBookingReceiptWhatsapp = require('../utils/receiptWhatsappService');
+const sendEmail = require('../utils/email');
 const { evaluateTravelForLocation } = require('../utils/travelPricingService');
 const { resolveCloudSelection } = require('../utils/cloudPlanService');
 const {
@@ -100,7 +101,7 @@ exports.getDashboardSummary = catchAsync(async (req, res) => {
   const today = new Date(`${todayIndia}T00:00:00.000Z`);
 
   const [summary] = await Booking.aggregate([
-    { $match: { isDemo: { $ne: true } } },
+    { $match: { isDemo: { $ne: true }, bookingStatus: { $ne: 'cancelled' }, paymentStatus: { $ne: 'cancelled' } } },
     {
       $group: {
         _id: null,
@@ -158,6 +159,7 @@ exports.getDashboardSummary = catchAsync(async (req, res) => {
 
   const upcomingBookings = await Booking.countDocuments({
     isDemo: { $ne: true },
+    bookingStatus: { $ne: 'cancelled' },
     paymentStatus: { $nin: ['failed', 'cancelled'] },
     $or: [
       { eventDate: { $gte: today } },
@@ -200,6 +202,29 @@ exports.getAllBookings = catchAsync(async (req, res) => {
   ];
   if (allowedStatuses.includes(req.query.paymentStatus))
     filter.paymentStatus = req.query.paymentStatus;
+  const allowedBookingStatuses = ['confirmed', 'cancellation_requested', 'cancelled', 'completed'];
+  if (allowedBookingStatuses.includes(req.query.bookingStatus)) {
+    // Older booking documents predate bookingStatus. Keep them visible under
+    // Confirmed, and include legacy paymentStatus cancellations in Cancelled.
+    if (req.query.bookingStatus === 'confirmed') {
+      andClauses.push({
+        paymentStatus: { $ne: 'cancelled' },
+        $or: [
+          { bookingStatus: 'confirmed' },
+          { bookingStatus: { $exists: false } },
+        ],
+      });
+    } else if (req.query.bookingStatus === 'cancelled') {
+      andClauses.push({
+        $or: [
+          { bookingStatus: 'cancelled' },
+          { paymentStatus: 'cancelled' },
+        ],
+      });
+    } else {
+      filter.bookingStatus = req.query.bookingStatus;
+    }
+  }
   if (req.query.bookingSource === 'offline') filter.bookingSource = 'offline';
   if (req.query.bookingSource === 'online') {
     // Historical bookings predate the bookingSource field and are treated as online.
@@ -478,9 +503,138 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
   });
 });
 
+
+async function sendAdminCancellationEmail(booking, subject, message) {
+  const recipient = booking.user?.email || booking.clientDetails?.email || '';
+  if (!recipient) return { sent: false, reason: 'no_customer_email' };
+  try {
+    await sendEmail({
+      email: [{ email: recipient, name: booking.user?.name || booking.clientDetails?.name || 'Customer' }],
+      subject,
+      message,
+      category: 'booking-cancellation',
+    });
+    return { sent: true };
+  } catch (error) {
+    console.error(`Cancellation update email failed for booking ${booking._id}:`, error.message);
+    return { sent: false, reason: 'email_failed' };
+  }
+}
+
+exports.manageCancellation = catchAsync(async (req, res, next) => {
+  const booking = await Booking.findById(req.params.bookingId);
+  if (!booking) return next(new AppError('Booking not found.', 404));
+
+  const action = String(req.body.action || '').trim();
+  const adminNote = String(req.body.adminNote || '').trim().slice(0, 500);
+  const latestRequest = Array.isArray(booking.cancellationRequests) && booking.cancellationRequests.length
+    ? booking.cancellationRequests[booking.cancellationRequests.length - 1]
+    : null;
+  const lifecycle = booking.paymentStatus === 'cancelled' ? 'cancelled' : (booking.bookingStatus || 'confirmed');
+  let emailSubject = '';
+  let emailMessage = '';
+  let responseMessage = '';
+
+  if (action === 'reject') {
+    if (lifecycle !== 'cancellation_requested' || !latestRequest || latestRequest.status !== 'pending') {
+      return next(new AppError('There is no pending customer cancellation request to reject.', 409));
+    }
+    if (!adminNote) return next(new AppError('Please provide a reason for rejecting the cancellation request.', 400));
+    latestRequest.status = 'rejected';
+    latestRequest.reviewedAt = new Date();
+    latestRequest.reviewedBy = req.user.id;
+    latestRequest.adminNote = adminNote;
+    booking.bookingStatus = 'confirmed';
+    await booking.save();
+    responseMessage = 'Cancellation request rejected. The booking remains confirmed and its event date stays reserved.';
+    emailSubject = 'Cancellation request update - Radha Rani Studio';
+    emailMessage = `Hello ${booking.user?.name || booking.clientDetails?.name || 'Customer'},\n\nYour cancellation request for booking ${String(booking._id).slice(-8).toUpperCase()} was not approved.\nStudio note: ${adminNote}\n\nYour booking remains confirmed and the event date is still reserved. Please contact the studio if you need assistance.\n\nRadha Rani Studio`;
+  } else if (action === 'approve' || action === 'cancel') {
+    if (['cancelled', 'completed'].includes(lifecycle) || booking.paymentStatus === 'cancelled') {
+      return next(new AppError('This booking has already been cancelled or completed.', 409));
+    }
+    if (action === 'approve' && (lifecycle !== 'cancellation_requested' || !latestRequest || latestRequest.status !== 'pending')) {
+      return next(new AppError('There is no pending customer cancellation request to approve.', 409));
+    }
+    if (booking.paymentStatus === 'pending' || booking.pendingBalanceOrderId) {
+      return next(new AppError('A Razorpay payment order is still awaiting verification. Confirm its payment status before finalizing this cancellation so a captured payment is not lost.', 409));
+    }
+    const cancellationReason = action === 'approve'
+      ? latestRequest.reason
+      : String(req.body.cancellationReason || '').trim();
+    if (!cancellationReason) return next(new AppError('Please provide a cancellation reason.', 400));
+
+    const amountPaid = roundMoney(booking.amountPaid ?? (booking.paymentStatus === 'paid' ? booking.price : 0));
+    const refundAmount = roundMoney(req.body.refundAmount ?? 0);
+    if (!Number.isFinite(refundAmount) || refundAmount < 0 || refundAmount > amountPaid + 0.009) {
+      return next(new AppError(`Refund amount must be between ₹0 and the amount received (₹${amountPaid.toFixed(2)}).`, 400));
+    }
+
+    if (action === 'approve' || (action === 'cancel' && lifecycle === 'cancellation_requested' && latestRequest?.status === 'pending')) {
+      latestRequest.status = 'approved';
+      latestRequest.reviewedAt = new Date();
+      latestRequest.reviewedBy = req.user.id;
+      latestRequest.adminNote = adminNote;
+    }
+    booking.bookingStatus = 'cancelled';
+    booking.cancelledAt = new Date();
+    booking.cancelledBy = req.user.id;
+    booking.cancellationType = action === 'approve' ? 'customer' : 'admin';
+    booking.cancellationReason = cancellationReason;
+    booking.cancellationAdminNote = adminNote;
+    booking.refundAmount = refundAmount;
+    booking.refundStatus = refundAmount > 0 ? 'pending' : 'not_applicable';
+
+    // Release the unique reservation keys only after final approval. Keep the
+    // event date history and all payment evidence on the booking document.
+    booking.eventDateKey = undefined;
+    booking.eventDateKeys = undefined;
+    booking.reservationExpiresAt = undefined;
+    await booking.save();
+
+    responseMessage = refundAmount > 0
+      ? `Booking cancelled. The date is available again. A refund of ₹${refundAmount.toFixed(2)} is recorded as pending; no automatic payment was issued.`
+      : 'Booking cancelled. The date is available again. No refund has been recorded.';
+    emailSubject = action === 'approve'
+      ? 'Cancellation approved - Radha Rani Studio'
+      : 'Booking cancelled by Radha Rani Studio';
+    emailMessage = `Hello ${booking.user?.name || booking.clientDetails?.name || 'Customer'},\n\nYour booking ${String(booking._id).slice(-8).toUpperCase()} has been cancelled.\nReason: ${cancellationReason}\nRefund amount recorded: ₹${refundAmount.toFixed(2)}\nRefund status: ${booking.refundStatus.replace(/_/g, ' ')}\n${adminNote ? `Studio note: ${adminNote}\n` : ''}\nA pending refund is not yet a completed transfer. The studio will update the refund status after processing.\n\nRadha Rani Studio`;
+  } else if (action === 'mark_refund_processing' || action === 'mark_refunded') {
+    if (lifecycle !== 'cancelled' || Number(booking.refundAmount || 0) <= 0) {
+      return next(new AppError('There is no refundable cancellation amount to update.', 409));
+    }
+    if (!['pending', 'processing'].includes(booking.refundStatus)) {
+      return next(new AppError('This refund is not awaiting processing.', 409));
+    }
+    if (action === 'mark_refund_processing') {
+      booking.refundStatus = 'processing';
+      responseMessage = 'Refund status updated to processing. No payment was initiated by this action.';
+    } else {
+      booking.refundStatus = 'refunded';
+      booking.refundedAt = new Date();
+      booking.refundReference = String(req.body.refundReference || '').trim().slice(0, 120);
+      responseMessage = 'Refund marked as completed. Make sure the refund was actually transferred before using this action.';
+      emailSubject = 'Refund update - Radha Rani Studio';
+      emailMessage = `Hello ${booking.user?.name || booking.clientDetails?.name || 'Customer'},\n\nThe studio has marked the refund of ₹${Number(booking.refundAmount).toFixed(2)} for booking ${String(booking._id).slice(-8).toUpperCase()} as completed.${booking.refundReference ? `\nRefund reference: ${booking.refundReference}` : ''}\n\nPlease allow your payment provider's normal processing time for the funds to appear.\n\nRadha Rani Studio`;
+    }
+    if (adminNote) booking.cancellationAdminNote = adminNote;
+    await booking.save();
+  } else {
+    return next(new AppError('Choose a valid cancellation action.', 400));
+  }
+
+  const notification = emailSubject
+    ? await sendAdminCancellationEmail(booking, emailSubject, emailMessage)
+    : { sent: false, reason: 'not_required' };
+  res.status(200).json({ status: 'success', message: responseMessage, notification, data: { booking } });
+});
+
 exports.recordPayment = catchAsync(async (req, res, next) => {
   const booking = await Booking.findById(req.params.bookingId);
   if (!booking) return next(new AppError('Booking not found.', 404));
+  if (['cancelled', 'cancellation_requested', 'completed'].includes(booking.bookingStatus)) {
+    return next(new AppError('Payments cannot be recorded while this booking is cancelled or awaiting cancellation review.', 409));
+  }
   if (['failed', 'cancelled', 'paid'].includes(booking.paymentStatus)) {
     return next(
       new AppError(

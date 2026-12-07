@@ -6,6 +6,7 @@ const catchAsync = require('../utils/catchAsync');
 const AppError = require('../utils/appError');
 const sendBookingReceiptEmail = require('../utils/receiptEmailService');
 const sendBookingReceiptWhatsapp = require('../utils/receiptWhatsappService');
+const sendEmail = require('../utils/email');
 const generateReceiptPdf = require('../utils/receiptPdf');
 const { evaluateTravelForLocation } = require('../utils/travelPricingService');
 const {
@@ -414,6 +415,10 @@ exports.verifyPayment = catchAsync(async (req, res, next) => {
       new AppError('No booking found for this transaction and user.', 404),
     );
 
+  if (['cancelled', 'completed'].includes(booking.bookingStatus)) {
+    return next(new AppError('This booking is no longer active. If payment was captured, contact the studio before retrying.', 409));
+  }
+
   if (
     booking.razorpayPaymentId === razorpay_payment_id &&
     ['partially_paid', 'paid'].includes(booking.paymentStatus)
@@ -535,6 +540,10 @@ exports.createBalanceOrder = catchAsync(async (req, res, next) => {
   const booking = await Booking.findById(req.params.bookingId);
   if (!booking) return next(new AppError('Booking not found.', 404));
 
+  if (['cancelled', 'cancellation_requested', 'completed'].includes(booking.bookingStatus)) {
+    return next(new AppError('Payments are unavailable while this booking is cancelled or awaiting cancellation review.', 409));
+  }
+
   if (req.user.role !== 'admin' && !isBookingOwner(booking, req.user)) {
     return next(
       new AppError('You do not have permission to pay for this booking.', 403),
@@ -635,6 +644,9 @@ exports.verifyBalancePayment = catchAsync(async (req, res, next) => {
 
   const booking = await Booking.findById(req.params.bookingId);
   if (!booking) return next(new AppError('Booking not found.', 404));
+  if (['cancelled', 'completed'].includes(booking.bookingStatus)) {
+    return next(new AppError('This booking is no longer accepting balance payments.', 409));
+  }
 
   if (req.user.role !== 'admin' && !isBookingOwner(booking, req.user)) {
     return next(
@@ -787,3 +799,85 @@ exports.getMyBookings = catchAsync(async (req, res) => {
     .status(200)
     .json({ status: 'success', results: bookings.length, data: { bookings } });
 });
+
+async function sendCancellationEmail(booking, subject, message) {
+  const recipient = booking.user?.email || booking.clientDetails?.email || '';
+  if (!recipient) return { sent: false, reason: 'no_customer_email' };
+  try {
+    await sendEmail({
+      email: [{
+        email: recipient,
+        ...(booking.user?.name || booking.clientDetails?.name
+          ? { name: booking.user?.name || booking.clientDetails?.name }
+          : {}),
+      }],
+      subject,
+      message,
+      category: 'booking-cancellation',
+    });
+    return { sent: true };
+  } catch (error) {
+    console.error(`Cancellation email failed for booking ${booking._id}:`, error.message);
+    return { sent: false, reason: 'email_failed' };
+  }
+}
+
+exports.requestBookingCancellation = catchAsync(async (req, res, next) => {
+  const booking = await Booking.findById(req.params.bookingId);
+  if (!booking) return next(new AppError('Booking not found.', 404));
+
+  if (!isBookingOwner(booking, req.user)) {
+    return next(new AppError('You do not have permission to cancel this booking.', 403));
+  }
+  if (booking.isDemo) {
+    return next(new AppError('Demo bookings cannot be cancelled through a customer account.', 409));
+  }
+
+  const lifecycle = booking.paymentStatus === 'cancelled' ? 'cancelled' : (booking.bookingStatus || 'confirmed');
+  if (['cancelled', 'completed'].includes(lifecycle) || booking.paymentStatus === 'cancelled') {
+    return next(new AppError('This booking can no longer be cancelled.', 409));
+  }
+  if (booking.paymentStatus === 'pending' || booking.paymentStatus === 'failed') {
+    return next(new AppError('Only confirmed bookings with a verified payment can be cancelled.', 409));
+  }
+  if (lifecycle === 'cancellation_requested') {
+    return next(new AppError('A cancellation request is already awaiting studio approval.', 409));
+  }
+
+  const reason = String(req.body.reason || '').trim();
+  const note = String(req.body.note || '').trim();
+  if (!reason || reason.length > 120) {
+    return next(new AppError('Please select a cancellation reason (maximum 120 characters).', 400));
+  }
+  if (note.length > 500) {
+    return next(new AppError('Additional details must be 500 characters or fewer.', 400));
+  }
+
+  const todayIndia = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
+  const scheduledKeys = Array.isArray(booking.eventDateKeys) && booking.eventDateKeys.length
+    ? booking.eventDateKeys
+    : [booking.eventDateKey || (booking.eventDate ? new Date(booking.eventDate).toISOString().slice(0, 10) : '')].filter(Boolean);
+  if (scheduledKeys.length && scheduledKeys.every(key => key < todayIndia)) {
+    return next(new AppError('The event date has already passed. Please contact the studio for assistance.', 409));
+  }
+
+  booking.cancellationRequests.push({ reason, note, status: 'pending', requestedAt: new Date() });
+  booking.bookingStatus = 'cancellation_requested';
+  await booking.save();
+
+  const emailResult = await sendCancellationEmail(
+    booking,
+    'Cancellation request received - Radha Rani Studio',
+    `Hello ${booking.user?.name || booking.clientDetails?.name || 'Customer'},\n\nWe have received your cancellation request for booking ${String(booking._id).slice(-8).toUpperCase()}.\nReason: ${reason}${note ? `\nAdditional details: ${note}` : ''}\n\nYour booking remains reserved until our team reviews the request. No refund has been initiated. We will update you after the review.\n\nRadha Rani Studio`,
+  );
+
+  res.status(200).json({
+    status: 'success',
+    message: 'Cancellation request submitted. Your booking remains reserved until the studio reviews it.',
+    notification: emailResult,
+    data: { booking },
+  });
+});
+

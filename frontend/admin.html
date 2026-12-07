@@ -177,6 +177,16 @@
               </select></label
             >
             <label
+              ><span class="sr-only">Filter booking lifecycle</span
+              ><select id="booking-lifecycle-filter">
+                <option value="">All booking states</option>
+                <option value="confirmed">Confirmed</option>
+                <option value="cancellation_requested">Cancellation requests</option>
+                <option value="cancelled">Cancelled</option>
+                <option value="completed">Completed</option>
+              </select></label
+            >
+            <label
               ><span class="sr-only">Filter from date</span
               ><input id="from-date" type="date"
             /></label>
@@ -441,6 +451,44 @@
             <button class="primary-btn" id="save-package-btn" type="submit">
               Save Package
             </button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div class="admin-modal-overlay" id="cancellation-admin-modal" hidden>
+      <section class="admin-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="cancellation-admin-title">
+        <div class="admin-modal-header">
+          <div>
+            <p class="eyebrow">BOOKING MANAGEMENT</p>
+            <h2 id="cancellation-admin-title">Review cancellation</h2>
+            <p class="muted" id="cancellation-admin-context">—</p>
+          </div>
+          <button class="modal-close-btn" id="close-cancellation-admin-modal" type="button" aria-label="Close">×</button>
+        </div>
+        <form id="cancellation-admin-form" class="admin-form-grid">
+          <input id="cancellation-admin-booking-id" type="hidden" />
+          <input id="cancellation-admin-action" type="hidden" />
+          <label id="cancellation-admin-reason-wrap" class="full-span">
+            Cancellation reason
+            <input id="cancellation-admin-reason" type="text" maxlength="500" />
+          </label>
+          <label id="cancellation-admin-refund-wrap">
+            Refund amount (₹)
+            <input id="cancellation-admin-refund" type="number" min="0" step="0.01" value="0" />
+          </label>
+          <label id="cancellation-admin-reference-wrap">
+            Refund reference (optional)
+            <input id="cancellation-admin-reference" type="text" maxlength="120" placeholder="Bank / Razorpay refund reference" />
+          </label>
+          <label id="cancellation-admin-note-wrap" class="full-span">
+            Admin note / decision reason
+            <textarea id="cancellation-admin-note" rows="3" maxlength="500" placeholder="Add a note for the customer or internal record."></textarea>
+          </label>
+          <p id="cancellation-admin-feedback" class="modal-feedback full-span" role="alert" aria-live="polite"></p>
+          <div class="modal-form-actions full-span">
+            <button class="quiet-btn" id="cancel-cancellation-admin" type="button">Back</button>
+            <button class="primary-btn" id="submit-cancellation-admin" type="submit">Confirm</button>
           </div>
         </form>
       </section>

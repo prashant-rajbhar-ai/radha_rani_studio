@@ -360,6 +360,7 @@ async function ensureEventDatesAvailable(dateKeysInput) {
 
   const conflicts = await Booking.find({
     paymentStatus: { $nin: ['failed', 'cancelled'] },
+    bookingStatus: { $ne: 'cancelled' },
     $and: [
       {
         $or: [
@@ -428,6 +429,7 @@ async function getBookedDateKeys(fromKey = getTodayIndiaKey()) {
 
   const bookings = await Booking.find({
     paymentStatus: { $nin: ['failed', 'cancelled'] },
+    bookingStatus: { $ne: 'cancelled' },
     $and: [
       {
         $or: [

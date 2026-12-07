@@ -454,7 +454,7 @@ footer {
   padding: 0 16px;
 }
 .filters {
-  grid-template-columns: minmax(220px, 1fr) 150px 170px 140px 140px auto;
+  grid-template-columns: minmax(200px, 1fr) 135px 150px 165px 130px 130px auto;
 }
 .source-badge {
   display: inline-flex;
@@ -1742,4 +1742,28 @@ footer {
   .payment-preview-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* Cancellation review and refund controls */
+.cancellation-request-summary {
+  max-width: 220px;
+  color: #8a5b19;
+  line-height: 1.4;
+  white-space: normal;
+}
+.cancellation-approve-btn {
+  border-color: #a8d2b8;
+  background: #f0faf3;
+  color: #21643e;
+}
+.cancellation-approve-btn:hover {
+  background: #e4f4e9;
+}
+.cancellation-reject-btn {
+  border-color: #e2bbb7;
+  background: #fff4f2;
+  color: #963a33;
+}
+.cancellation-reject-btn:hover {
+  background: #fae9e6;
 }

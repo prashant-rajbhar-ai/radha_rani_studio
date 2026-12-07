@@ -54,6 +54,24 @@ const clientDetailsSchema = new mongoose.Schema(
   { _id: false },
 );
 
+const cancellationRequestSchema = new mongoose.Schema(
+  {
+    reason: { type: String, required: true, trim: true, maxlength: 120 },
+    note: { type: String, trim: true, maxlength: 500, default: '' },
+    status: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected'],
+      default: 'pending',
+      index: true,
+    },
+    requestedAt: { type: Date, default: Date.now },
+    reviewedAt: { type: Date },
+    reviewedBy: { type: mongoose.Schema.ObjectId, ref: 'User' },
+    adminNote: { type: String, trim: true, maxlength: 500, default: '' },
+  },
+  { _id: true },
+);
+
 const paymentEntrySchema = new mongoose.Schema(
   {
     amount: { type: Number, required: true, min: 0.01 },
@@ -93,6 +111,15 @@ const bookingSchema = new mongoose.Schema(
       default: 'online',
       index: true,
     },
+    // Booking lifecycle is kept separate from paymentStatus so cancellation
+    // never overwrites payment history or payment settlement state.
+    bookingStatus: {
+      type: String,
+      enum: ['confirmed', 'cancellation_requested', 'cancelled', 'completed'],
+      default: 'confirmed',
+      index: true,
+    },
+    cancellationRequests: { type: [cancellationRequestSchema], default: [] },
     // Demo bookings can be zero-value; ordinary bookings must remain above zero.
     isDemo: { type: Boolean, default: false, index: true },
     // Total booking price = package + extra days + travel + cloud add-on
@@ -177,6 +204,26 @@ const bookingSchema = new mongoose.Schema(
     policyAcceptedAt: { type: Date },
     adminNotes: { type: String, trim: true, maxlength: 1000, default: '' },
     cancelledAt: { type: Date },
+    cancelledBy: { type: mongoose.Schema.ObjectId, ref: 'User' },
+    cancellationType: {
+      type: String,
+      enum: ['customer', 'admin'],
+    },
+    cancellationAdminNote: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: '',
+    },
+    refundAmount: { type: Number, min: 0, default: 0 },
+    refundStatus: {
+      type: String,
+      enum: ['not_applicable', 'pending', 'processing', 'refunded'],
+      default: 'not_applicable',
+      index: true,
+    },
+    refundReference: { type: String, trim: true, maxlength: 120, default: '' },
+    refundedAt: { type: Date },
     cancellationReason: {
       type: String,
       trim: true,

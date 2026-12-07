@@ -18,6 +18,7 @@ router.post('/create-order/:packageId', bookingController.createOrder);
 router.post('/verify', bookingController.verifyPayment);
 router.get('/:bookingId/receipt.pdf', bookingController.getReceiptPdf);
 router.get('/my-bookings', bookingController.getMyBookings);
+router.post('/:bookingId/cancellation-requests', bookingController.requestBookingCancellation);
 router.post('/:bookingId/balance-order', bookingController.createBalanceOrder);
 router.post(
   '/:bookingId/verify-balance',
@@ -39,6 +40,11 @@ router.post(
   '/admin/offline',
   authController.restrictTo('admin'),
   adminController.createOfflineBooking,
+);
+router.patch(
+  '/admin/:bookingId/cancellation',
+  authController.restrictTo('admin'),
+  adminController.manageCancellation,
 );
 router.post(
   '/admin/:bookingId/payments',

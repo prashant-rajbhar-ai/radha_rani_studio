@@ -1169,6 +1169,126 @@
     return element;
   }
 
+  function getBookingLifecycle(booking) {
+    if (booking.paymentStatus === "cancelled") return "cancelled";
+    return booking.bookingStatus || "confirmed";
+  }
+
+  function openCancellationAdminModal(booking, action) {
+    const modal = $("cancellation-admin-modal");
+    const form = $("cancellation-admin-form");
+    const reasonWrap = $("cancellation-admin-reason-wrap");
+    const refundWrap = $("cancellation-admin-refund-wrap");
+    const referenceWrap = $("cancellation-admin-reference-wrap");
+    const noteWrap = $("cancellation-admin-note-wrap");
+    const reasonInput = $("cancellation-admin-reason");
+    const refundInput = $("cancellation-admin-refund");
+    const noteInput = $("cancellation-admin-note");
+    const client = booking.user || booking.clientDetails || {};
+    const latest = Array.isArray(booking.cancellationRequests)
+      ? booking.cancellationRequests[booking.cancellationRequests.length - 1]
+      : null;
+    const paid = Number(booking.amountPaid ?? (booking.paymentStatus === "paid" ? booking.price : 0)) || 0;
+
+    form.reset();
+    $("cancellation-admin-booking-id").value = booking._id;
+    $("cancellation-admin-action").value = action;
+    const requestSummary = action === "approve" || action === "reject"
+      ? ` · Reason: ${latest?.reason || "Not supplied"}${latest?.note ? ` · ${latest.note}` : ""}`
+      : "";
+    $("cancellation-admin-context").textContent = `${client.name || "Customer"} · ${booking.package?.name || "Package"} · Paid ${money(paid)}${requestSummary}`;
+    $("cancellation-admin-feedback").textContent = "";
+    $("cancellation-admin-refund").max = paid.toFixed(2);
+    refundInput.value = "0";
+
+    reasonWrap.hidden = action !== "cancel";
+    reasonInput.required = action === "cancel";
+    refundWrap.hidden = !["approve", "cancel"].includes(action);
+    refundInput.required = !refundWrap.hidden;
+    referenceWrap.hidden = action !== "mark_refunded";
+    noteWrap.hidden = action === "mark_refund_processing";
+    noteInput.required = action === "reject" || action === "cancel";
+
+    if (action === "approve" || action === "reject") {
+      reasonInput.value = latest?.reason || "";
+      reasonInput.readOnly = true;
+      $("cancellation-admin-title").textContent = action === "approve" ? "Approve cancellation request" : "Reject cancellation request";
+    } else {
+      reasonInput.readOnly = false;
+      $("cancellation-admin-title").textContent = {
+        cancel: "Cancel booking",
+        mark_refund_processing: "Update refund status",
+        mark_refunded: "Confirm refund completed",
+      }[action] || "Manage cancellation";
+    }
+
+    $("submit-cancellation-admin").textContent = {
+      approve: "Approve & Cancel Booking",
+      reject: "Reject Request",
+      cancel: "Confirm Cancellation",
+      mark_refund_processing: "Mark Processing",
+      mark_refunded: "Mark Refunded",
+    }[action] || "Confirm";
+    if (action === "mark_refunded") {
+      noteInput.required = false;
+      $("cancellation-admin-reference").required = false;
+    } else {
+      $("cancellation-admin-reference").required = false;
+    }
+    modal.hidden = false;
+    if (action === "cancel") reasonInput.focus();
+    else if (action === "reject") noteInput.focus();
+    else if (action === "approve" || action === "cancel") refundInput.focus();
+  }
+
+  function closeCancellationAdminModal() {
+    $("cancellation-admin-modal").hidden = true;
+    $("cancellation-admin-form").reset();
+    $("cancellation-admin-feedback").textContent = "";
+  }
+
+  async function submitCancellationAdminAction(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (!form.reportValidity()) return;
+    const bookingId = $("cancellation-admin-booking-id").value;
+    const action = $("cancellation-admin-action").value;
+    const submit = $("submit-cancellation-admin");
+    const payload = {
+      action,
+      cancellationReason: String($("cancellation-admin-reason").value || "").trim(),
+      refundAmount: Number($("cancellation-admin-refund").value || 0),
+      refundReference: String($("cancellation-admin-reference").value || "").trim(),
+      adminNote: String($("cancellation-admin-note").value || "").trim(),
+    };
+    submit.disabled = true;
+    submit.textContent = "Saving…";
+    $("cancellation-admin-feedback").textContent = "Updating cancellation record…";
+    try {
+      const response = await api(`/bookings/admin/${encodeURIComponent(bookingId)}/cancellation`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      closeCancellationAdminModal();
+      await refresh();
+      setFeedback(response.message || "Cancellation updated.");
+      if (response.notification?.reason === "email_failed") {
+        setFeedback(`${response.message || "Cancellation updated."} Customer email notification could not be sent; check Mailtrap configuration.`);
+      }
+    } catch (error) {
+      $("cancellation-admin-feedback").textContent = error.message || "Unable to update cancellation.";
+    } finally {
+      submit.disabled = false;
+      submit.textContent = {
+        approve: "Approve & Cancel Booking",
+        reject: "Reject Request",
+        cancel: "Confirm Cancellation",
+        mark_refund_processing: "Mark Processing",
+        mark_refunded: "Mark Refunded",
+      }[action] || "Confirm";
+    }
+  }
+
   function renderBookings(bookings) {
     const tbody = $("booking-rows");
     tbody.replaceChildren();
@@ -1290,6 +1410,33 @@
       paymentBlock.append(
         makeText("span", `status status-${paymentStatus}`, statusLabel),
       );
+      const bookingLifecycle = getBookingLifecycle(booking);
+      const lifecycleLabel = bookingLifecycle.replace(/_/g, " ");
+      paymentBlock.append(
+        makeText(
+          "span",
+          `status ${bookingLifecycle === "cancelled" ? "status-cancelled" : bookingLifecycle === "cancellation_requested" ? "status-partially_paid" : "status-paid"}`,
+          lifecycleLabel,
+        ),
+      );
+      const latestCancellationRequest = Array.isArray(booking.cancellationRequests)
+        ? booking.cancellationRequests[booking.cancellationRequests.length - 1]
+        : null;
+      if (bookingLifecycle === "cancellation_requested" && latestCancellationRequest) {
+        paymentBlock.append(
+          makeText("small", "payment-choice-note", `Requested: ${date(latestCancellationRequest.requestedAt)} · ${latestCancellationRequest.reason}`),
+        );
+      }
+      if (bookingLifecycle === "cancelled" && Number(booking.refundAmount || 0) > 0) {
+        paymentBlock.append(
+          makeText("small", "payment-choice-note", `Refund ${money(booking.refundAmount)} · ${String(booking.refundStatus || "pending").replace(/_/g, " ")}`),
+        );
+      }
+      if (bookingLifecycle === "cancelled" && booking.cancellationReason) {
+        paymentBlock.append(
+          makeText("small", "payment-choice-note", `Reason: ${booking.cancellationReason}`),
+        );
+      }
       if (booking.initialPaymentChoice) {
         const advPct = booking.advancePercentage || DEFAULT_ADVANCE_PERCENTAGE;
         paymentBlock.append(
@@ -1345,11 +1492,53 @@
       const actionCell = document.createElement("td");
       const actionStack = document.createElement("div");
       actionStack.className = "row-actions";
+      if (bookingLifecycle === "cancellation_requested") {
+        const requestReason = latestCancellationRequest?.reason || "Customer requested cancellation";
+        actionStack.append(makeText("small", "cancellation-request-summary", requestReason));
+        const approveButton = document.createElement("button");
+        approveButton.type = "button";
+        approveButton.className = "table-action-btn cancellation-approve-btn";
+        approveButton.textContent = "Approve Cancellation";
+        approveButton.addEventListener("click", () => openCancellationAdminModal(booking, "approve"));
+        const rejectButton = document.createElement("button");
+        rejectButton.type = "button";
+        rejectButton.className = "table-action-btn cancellation-reject-btn";
+        rejectButton.textContent = "Reject Request";
+        rejectButton.addEventListener("click", () => openCancellationAdminModal(booking, "reject"));
+        actionStack.append(approveButton, rejectButton);
+      } else if (
+        bookingLifecycle === "confirmed" &&
+        !["failed", "cancelled", "pending"].includes(paymentStatus) &&
+        !booking.pendingBalanceOrderId
+      ) {
+        const cancelButton = document.createElement("button");
+        cancelButton.type = "button";
+        cancelButton.className = "table-action-btn cancellation-reject-btn";
+        cancelButton.textContent = "Cancel Booking";
+        cancelButton.addEventListener("click", () => openCancellationAdminModal(booking, "cancel"));
+        actionStack.append(cancelButton);
+      } else if (bookingLifecycle === "cancelled" && Number(booking.refundAmount || 0) > 0 && ["pending", "processing"].includes(booking.refundStatus)) {
+        if (booking.refundStatus === "pending") {
+          const processingButton = document.createElement("button");
+          processingButton.type = "button";
+          processingButton.className = "table-action-btn";
+          processingButton.textContent = "Mark Refund Processing";
+          processingButton.addEventListener("click", () => openCancellationAdminModal(booking, "mark_refund_processing"));
+          actionStack.append(processingButton);
+        }
+        const refundedButton = document.createElement("button");
+        refundedButton.type = "button";
+        refundedButton.className = "table-action-btn cancellation-approve-btn";
+        refundedButton.textContent = "Mark Refunded";
+        refundedButton.addEventListener("click", () => openCancellationAdminModal(booking, "mark_refunded"));
+        actionStack.append(refundedButton);
+      }
       const isReceiptEligible = !["pending", "failed", "cancelled"].includes(
         paymentStatus,
       );
 
       if (
+        bookingLifecycle === "confirmed" &&
         outstandingBalance(booking) > 0 &&
         paymentStatus === "partially_paid"
       ) {
@@ -1530,6 +1719,7 @@
         actionStack.append(printButton);
       }
 
+      if (bookingLifecycle === "confirmed") {
       const guestBtn = document.createElement("button");
       guestBtn.type = "button";
       guestBtn.className = "table-action-btn";
@@ -1603,6 +1793,7 @@
       });
 
       actionStack.append(guestBtn);
+      }
 
       // Append actions to the Actions table cell.
       actionCell.append(actionStack);
@@ -1620,6 +1811,8 @@
     });
     if ($("status-filter").value)
       params.set("paymentStatus", $("status-filter").value);
+    if ($("booking-lifecycle-filter")?.value)
+      params.set("bookingStatus", $("booking-lifecycle-filter").value);
     if ($("source-filter").value)
       params.set("bookingSource", $("source-filter").value);
     if ($("from-date").value) params.set("from", $("from-date").value);
@@ -2446,7 +2639,7 @@
     showLogin("You have been logged out.");
   });
 
-  ["status-filter", "source-filter", "from-date", "to-date"].forEach((id) => {
+  ["status-filter", "source-filter", "booking-lifecycle-filter", "from-date", "to-date"].forEach((id) => {
     $(id).addEventListener("change", () => {
       state.page = 1;
       loadBookings().catch((error) => setFeedback(error.message));
@@ -2454,6 +2647,7 @@
   });
   $("clear-filters").addEventListener("click", () => {
     $("status-filter").value = "";
+    $("booking-lifecycle-filter").value = "";
     $("source-filter").value = "";
     $("from-date").value = "";
     $("to-date").value = "";
@@ -2507,6 +2701,12 @@
   });
 
   $("add-offline-booking-btn").addEventListener("click", openOfflineModal);
+  $("close-cancellation-admin-modal")?.addEventListener("click", closeCancellationAdminModal);
+  $("cancel-cancellation-admin")?.addEventListener("click", closeCancellationAdminModal);
+  $("cancellation-admin-modal")?.addEventListener("click", (event) => {
+    if (event.target === $("cancellation-admin-modal")) closeCancellationAdminModal();
+  });
+  $("cancellation-admin-form")?.addEventListener("submit", submitCancellationAdminAction);
   $("close-offline-modal").addEventListener("click", closeOfflineModal);
   $("cancel-offline-booking").addEventListener("click", closeOfflineModal);
   $("offline-booking-modal").addEventListener("click", (event) => {

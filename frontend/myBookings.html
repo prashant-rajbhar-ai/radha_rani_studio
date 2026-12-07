@@ -175,6 +175,40 @@
 
         <div id="bookings-list" class="bookings-list"></div>
       </section>
+
+      <div id="cancellation-request-modal" class="cancellation-modal hidden" aria-hidden="true">
+        <section class="cancellation-dialog" role="dialog" aria-modal="true" aria-labelledby="cancellation-modal-title">
+          <button type="button" id="cancellation-modal-close" class="cancellation-close" aria-label="Close">&times;</button>
+          <p class="eyebrow">BOOKING CANCELLATION</p>
+          <h2 id="cancellation-modal-title">Request cancellation</h2>
+          <p id="cancellation-booking-context" class="cancellation-context">—</p>
+          <p class="cancellation-policy-note">
+            Your request must be reviewed by Radha Rani Studio. Your booking and event date remain confirmed until the studio approves the request. Any refund will be determined separately under the cancellation terms accepted when booking.
+          </p>
+          <form id="cancellation-request-form">
+            <label for="cancellation-reason">Reason for cancellation</label>
+            <select id="cancellation-reason" name="reason" required>
+              <option value="">Select a reason</option>
+              <option value="Change of plans">Change of plans</option>
+              <option value="Event date changed">Event date changed</option>
+              <option value="Budget constraints">Budget constraints</option>
+              <option value="Found another service provider">Found another service provider</option>
+              <option value="Other">Other</option>
+            </select>
+            <label for="cancellation-note">Additional details (optional)</label>
+            <textarea id="cancellation-note" name="note" rows="3" maxlength="500" placeholder="Add any details that may help us review your request."></textarea>
+            <label class="cancellation-confirm-label">
+              <input id="cancellation-confirm" type="checkbox" required />
+              <span>I understand this is a cancellation request and is not final until the studio approves it.</span>
+            </label>
+            <p id="cancellation-request-feedback" class="cancellation-feedback" role="alert" aria-live="polite"></p>
+            <div class="cancellation-actions">
+              <button type="button" id="cancellation-modal-cancel" class="btn-outline">Keep Booking</button>
+              <button type="submit" id="cancellation-request-submit" class="btn-primary">Submit Request</button>
+            </div>
+          </form>
+        </section>
+      </div>
     </main>
 
     <footer class="bookings-footer">

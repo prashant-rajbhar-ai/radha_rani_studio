@@ -214,6 +214,7 @@ async function sendRemindersForWindow(windowConfig) {
       { eventDate: { $gte: targetStart, $lt: targetEnd } },
     ],
     paymentStatus: { $in: ['partially_paid', 'paid'] },
+    bookingStatus: { $nin: ['cancelled', 'cancellation_requested'] },
     [`remindersSent.${windowConfig.flagKey}`]: { $ne: true },
   });
 

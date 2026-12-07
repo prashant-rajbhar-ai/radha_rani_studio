@@ -397,6 +397,7 @@ async function isDateAvailable(dateKey) {
 
   const existingBooking = await Booking.findOne({
     paymentStatus: { $nin: ['failed', 'cancelled'] },
+    bookingStatus: { $ne: 'cancelled' },
     $and: [
       {
         $or: [
