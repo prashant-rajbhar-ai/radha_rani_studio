@@ -3974,25 +3974,47 @@ p {
   }
 }
 
-/* Fix dynamic feedback carousel height */
+/* ==========================================
+   FIX: DYNAMIC FEEDBACK HEIGHT ON MOBILE
+========================================== */
+
 @media (max-width: 768px) {
-  .feedbacks,
-  .feedbacks-track {
+  .feedbacks {
     height: auto;
     min-height: 0;
   }
 
-  /* Keep inactive and cloned slides out of normal flow */
-  .feedbacks .feedbacks-track > .feed {
-    position: absolute;
+  .feedbacks-track {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    min-height: 0;
+    align-items: start;
+    overflow: hidden;
   }
 
-  /* Let the currently active slide determine the height */
-  .feedbacks .feedbacks-track > .feed.active {
+  .feedbacks .feed {
+    grid-area: 1 / 1;
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    height: auto;
+    align-self: start;
+  }
+
+  /* Active slide controls container height */
+  .feedbacks .feed.active {
     position: relative;
+    grid-area: 1 / 1;
   }
 
   .feedbacks .feed-description {
+    grid-area: a;
     min-width: 0;
     width: 100%;
     align-items: stretch;
@@ -4000,11 +4022,41 @@ p {
 
   .feedbacks .feed-description p {
     width: 100%;
+    height: auto;
+    max-height: none;
     white-space: normal;
     overflow: visible;
     overflow-wrap: anywhere;
-    height: auto;
-    max-height: none;
     display: block;
   }
+}
+
+/* ==========================================
+   FIX: ALIGN PRICES AND BOOKING BUTTONS
+   IN DATABASE-DRIVEN PACKAGE CARDS
+========================================== */
+
+.tariff_wrapper .col {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* Let the feature list occupy the available space */
+.tariff_wrapper .col > ul {
+  flex: 1 1 auto;
+}
+
+/* Keep all price sections at the bottom */
+.tariff_wrapper .col > .price-box {
+  flex: 0 0 auto;
+  margin-top: auto;
+  min-height: 110px;
+  justify-content: center;
+}
+
+/* Keep booking buttons at the bottom */
+.tariff_wrapper .col > .booking-btn {
+  flex: 0 0 auto;
+  margin-top: 0;
 }
