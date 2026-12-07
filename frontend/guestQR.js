@@ -67,7 +67,7 @@
     const offset = moduleSize * QUIET_ZONE_MODULES;
 
     // Fuller circular dots with very small gaps
-    const dotRadius = moduleSize * 0.49;
+    const dotRadius = moduleSize * 0.5;
 
     canvas.width = QR_SIZE;
     canvas.height = QR_SIZE;
@@ -153,7 +153,7 @@
 
     // Generate the QR matrix directly so its modules can be drawn as dots.
     const qr = window.QRCode.create(guestUrl, {
-      errorCorrectionLevel: "H",
+      errorCorrectionLevel: "Q",
     });
 
     const canvas = document.createElement("canvas");

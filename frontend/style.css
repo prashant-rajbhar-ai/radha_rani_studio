@@ -3980,7 +3980,7 @@ p {
 
 @media (max-width: 768px) {
   .feedbacks {
-    height: auto;
+    height: 550px;
     min-height: 0;
   }
 
