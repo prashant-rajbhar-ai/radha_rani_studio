@@ -8,6 +8,7 @@ const { expireTemporaryHolds } = require('../utils/bookingService');
 const {
   logWhatsappMessage,
 } = require('../controllers/whatsappInboxController');
+const { downloadAndStoreWhatsAppMedia } = require('../utils/whatsappR2Media');
 
 const router = express.Router();
 const waRequestContext = new AsyncLocalStorage();
@@ -537,6 +538,56 @@ router.post('/', async (req, res) => {
         }).catch(err =>
           console.error('Failed to log inbound WA message:', err.message),
         );
+
+        const savedInbound = await logWhatsappMessage({
+          waId: from,
+          customerName,
+          direction: 'inbound',
+          senderType: 'customer',
+          type: message.type || 'text',
+          body: loggedBody,
+          metaMessageId: message.id,
+          timestamp: message.timestamp
+            ? new Date(Number(message.timestamp) * 1000)
+            : new Date(),
+        }).catch(err => {
+          console.error('Failed to log inbound WA message:', err.message);
+          return null;
+        });
+
+        if (
+          savedInbound &&
+          ['image', 'video', 'document', 'audio'].includes(message.type)
+        ) {
+          const { token, apiVersion } = getWhatsAppConfig();
+          downloadAndStoreWhatsAppMedia({
+            message,
+            waId: from,
+            token,
+            apiVersion,
+          })
+            .then(async mediaInfo => {
+              if (!mediaInfo) return;
+              await WhatsAppMessage.updateOne(
+                { _id: savedInbound._id },
+                {
+                  $set: {
+                    mediaId: mediaInfo.mediaId,
+                    mediaKey: mediaInfo.mediaKey,
+                    mediaUrl: mediaInfo.mediaUrl,
+                    mediaMimeType: mediaInfo.mediaMimeType,
+                    mediaSizeBytes: mediaInfo.mediaSizeBytes,
+                  },
+                },
+              );
+            })
+            .catch(err =>
+              console.error(
+                'Failed to store WhatsApp media in R2:',
+                err.message,
+              ),
+            );
+        }
 
         const incoming = `${buttonId} ${buttonTitle} ${textBody}`
           .trim()

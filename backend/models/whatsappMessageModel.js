@@ -33,6 +33,30 @@ const whatsappMessageSchema = new mongoose.Schema(
       required: true,
       maxlength: 4096,
     },
+    mediaId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    mediaKey: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    mediaUrl: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    mediaMimeType: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    mediaSizeBytes: {
+      type: Number,
+      default: 0,
+    },
     metaMessageId: {
       type: String,
       trim: true,

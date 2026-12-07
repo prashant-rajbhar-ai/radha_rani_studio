@@ -28,6 +28,11 @@ async function logWhatsappMessage({
   senderType = direction === 'inbound' ? 'customer' : 'bot',
   type = 'text',
   body = '',
+  mediaId = '',
+  mediaKey = '',
+  mediaUrl = '',
+  mediaMimeType = '',
+  mediaSizeBytes = 0,
   metaMessageId = '',
   timestamp = new Date(),
 }) {
@@ -44,6 +49,11 @@ async function logWhatsappMessage({
     senderType,
     type: String(type || 'text'),
     body: cleanBody.slice(0, 4096),
+    mediaId: String(mediaId || '').trim(),
+    mediaKey: String(mediaKey || '').trim(),
+    mediaUrl: String(mediaUrl || '').trim(),
+    mediaMimeType: String(mediaMimeType || '').trim(),
+    mediaSizeBytes: Number(mediaSizeBytes) || 0,
     readByAdmin: direction === 'outbound',
     timestamp: timestamp instanceof Date ? timestamp : new Date(timestamp),
   };
