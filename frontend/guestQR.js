@@ -64,7 +64,9 @@
     const size = matrix.size;
     const moduleSize = QR_SIZE / (size + QUIET_ZONE_MODULES * 2);
     const offset = moduleSize * QUIET_ZONE_MODULES;
-    const dotRadius = moduleSize * 0.47;
+
+    // Fuller circular dots with very small gaps
+    const dotRadius = moduleSize * 0.49;
 
     canvas.width = QR_SIZE;
     canvas.height = QR_SIZE;
@@ -72,7 +74,6 @@
     ctx.fillStyle = QR_LIGHT;
     ctx.fillRect(0, 0, QR_SIZE, QR_SIZE);
 
-    // Draw the QR data modules as individual circular dots.
     ctx.fillStyle = QR_DARK;
     ctx.beginPath();
 
@@ -89,6 +90,7 @@
 
         const centerX = offset + (col + 0.5) * moduleSize;
         const centerY = offset + (row + 0.5) * moduleSize;
+
         ctx.moveTo(centerX + dotRadius, centerY);
         ctx.arc(centerX, centerY, dotRadius, 0, Math.PI * 2);
       }
@@ -96,7 +98,6 @@
 
     ctx.fill();
 
-    // Custom rounded-square finder markers in the three QR corners.
     drawFinder(ctx, offset, offset, moduleSize);
     drawFinder(ctx, offset + (size - 7) * moduleSize, offset, moduleSize);
     drawFinder(ctx, offset, offset + (size - 7) * moduleSize, moduleSize);
