@@ -101,43 +101,100 @@ exports.getDashboardSummary = catchAsync(async (req, res) => {
   const today = new Date(`${todayIndia}T00:00:00.000Z`);
 
   const [summary] = await Booking.aggregate([
-    { $match: { isDemo: { $ne: true }, bookingStatus: { $ne: 'cancelled' }, paymentStatus: { $ne: 'cancelled' } } },
+    // Keep finalized cancellations in historical booking totals and collections.
+    // Exclude demo bookings and failed/unpaid payment attempts.
+    { $match: { isDemo: { $ne: true }, paymentStatus: { $ne: 'failed' } } },
     {
       $group: {
         _id: null,
         totalBookings: { $sum: 1 },
         fullyPaidBookings: {
-          $sum: { $cond: [{ $eq: ['$paymentStatus', 'paid'] }, 1, 0] },
-        },
-        partiallyPaidBookings: {
-          $sum: {
-            $cond: [{ $eq: ['$paymentStatus', 'partially_paid'] }, 1, 0],
-          },
-        },
-        pendingBookings: {
-          $sum: { $cond: [{ $eq: ['$paymentStatus', 'pending'] }, 1, 0] },
-        },
-        amountCollected: {
           $sum: {
             $cond: [
-              { $eq: ['$paymentStatus', 'paid'] },
-              '$price',
-              { $ifNull: ['$amountPaid', 0] },
+              {
+                $and: [
+                  { $eq: ['$paymentStatus', 'paid'] },
+                  { $ne: ['$bookingStatus', 'cancelled'] },
+                ],
+              },
+              1,
+              0,
             ],
           },
         },
+        partiallyPaidBookings: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  { $eq: ['$paymentStatus', 'partially_paid'] },
+                  { $ne: ['$bookingStatus', 'cancelled'] },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+        pendingBookings: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  { $eq: ['$paymentStatus', 'pending'] },
+                  { $ne: ['$bookingStatus', 'cancelled'] },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+        // Actual receipts remain collected after cancellation. Deduct a refund
+        // only after the admin marks the transfer as completed.
+        amountCollected: {
+          $sum: {
+            $max: [
+              0,
+              {
+                $subtract: [
+                  {
+                    $ifNull: [
+                      '$amountPaid',
+                      {
+                        $cond: [
+                          { $eq: ['$paymentStatus', 'paid'] },
+                          '$price',
+                          0,
+                        ],
+                      },
+                    ],
+                  },
+                  {
+                    $cond: [
+                      { $eq: ['$refundStatus', 'refunded'] },
+                      { $ifNull: ['$refundAmount', 0] },
+                      0,
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        // A finalized cancellation has no remaining collectible balance.
         balanceOutstanding: {
           $sum: {
             $cond: [
-              { $in: ['$paymentStatus', ['failed', 'cancelled']] },
-              0,
               {
-                $cond: [
-                  { $eq: ['$paymentStatus', 'paid'] },
-                  0,
-                  { $ifNull: ['$balanceDue', '$price'] },
+                $or: [
+                  { $eq: ['$bookingStatus', 'cancelled'] },
+                  { $eq: ['$paymentStatus', 'cancelled'] },
+                  { $in: ['$paymentStatus', ['failed', 'paid']] },
                 ],
               },
+              0,
+              { $ifNull: ['$balanceDue', '$price'] },
             ],
           },
         },
