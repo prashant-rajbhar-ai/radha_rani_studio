@@ -1188,15 +1188,21 @@
     const latest = Array.isArray(booking.cancellationRequests)
       ? booking.cancellationRequests[booking.cancellationRequests.length - 1]
       : null;
-    const paid = Number(booking.amountPaid ?? (booking.paymentStatus === "paid" ? booking.price : 0)) || 0;
+    const paid =
+      Number(
+        booking.amountPaid ??
+          (booking.paymentStatus === "paid" ? booking.price : 0),
+      ) || 0;
 
     form.reset();
     $("cancellation-admin-booking-id").value = booking._id;
     $("cancellation-admin-action").value = action;
-    const requestSummary = action === "approve" || action === "reject"
-      ? ` · Reason: ${latest?.reason || "Not supplied"}${latest?.note ? ` · ${latest.note}` : ""}`
-      : "";
-    $("cancellation-admin-context").textContent = `${client.name || "Customer"} · ${booking.package?.name || "Package"} · Paid ${money(paid)}${requestSummary}`;
+    const requestSummary =
+      action === "approve" || action === "reject"
+        ? ` · Reason: ${latest?.reason || "Not supplied"}${latest?.note ? ` · ${latest.note}` : ""}`
+        : "";
+    $("cancellation-admin-context").textContent =
+      `${client.name || "Customer"} · ${booking.package?.name || "Package"} · Paid ${money(paid)}${requestSummary}`;
     $("cancellation-admin-feedback").textContent = "";
     $("cancellation-admin-refund").max = paid.toFixed(2);
     refundInput.value = "0";
@@ -1212,23 +1218,28 @@
     if (action === "approve" || action === "reject") {
       reasonInput.value = latest?.reason || "";
       reasonInput.readOnly = true;
-      $("cancellation-admin-title").textContent = action === "approve" ? "Approve cancellation request" : "Reject cancellation request";
+      $("cancellation-admin-title").textContent =
+        action === "approve"
+          ? "Approve cancellation request"
+          : "Reject cancellation request";
     } else {
       reasonInput.readOnly = false;
-      $("cancellation-admin-title").textContent = {
-        cancel: "Cancel booking",
-        mark_refund_processing: "Update refund status",
-        mark_refunded: "Confirm refund completed",
-      }[action] || "Manage cancellation";
+      $("cancellation-admin-title").textContent =
+        {
+          cancel: "Cancel booking",
+          mark_refund_processing: "Update refund status",
+          mark_refunded: "Confirm refund completed",
+        }[action] || "Manage cancellation";
     }
 
-    $("submit-cancellation-admin").textContent = {
-      approve: "Approve & Cancel Booking",
-      reject: "Reject Request",
-      cancel: "Confirm Cancellation",
-      mark_refund_processing: "Mark Processing",
-      mark_refunded: "Mark Refunded",
-    }[action] || "Confirm";
+    $("submit-cancellation-admin").textContent =
+      {
+        approve: "Approve & Cancel Booking",
+        reject: "Reject Request",
+        cancel: "Confirm Cancellation",
+        mark_refund_processing: "Mark Processing",
+        mark_refunded: "Mark Refunded",
+      }[action] || "Confirm";
     if (action === "mark_refunded") {
       noteInput.required = false;
       $("cancellation-admin-reference").required = false;
@@ -1256,36 +1267,48 @@
     const submit = $("submit-cancellation-admin");
     const payload = {
       action,
-      cancellationReason: String($("cancellation-admin-reason").value || "").trim(),
+      cancellationReason: String(
+        $("cancellation-admin-reason").value || "",
+      ).trim(),
       refundAmount: Number($("cancellation-admin-refund").value || 0),
-      refundReference: String($("cancellation-admin-reference").value || "").trim(),
+      refundReference: String(
+        $("cancellation-admin-reference").value || "",
+      ).trim(),
       adminNote: String($("cancellation-admin-note").value || "").trim(),
     };
     submit.disabled = true;
     submit.textContent = "Saving…";
-    $("cancellation-admin-feedback").textContent = "Updating cancellation record…";
+    $("cancellation-admin-feedback").textContent =
+      "Updating cancellation record…";
     try {
-      const response = await api(`/bookings/admin/${encodeURIComponent(bookingId)}/cancellation`, {
-        method: "PATCH",
-        body: JSON.stringify(payload),
-      });
+      const response = await api(
+        `/bookings/admin/${encodeURIComponent(bookingId)}/cancellation`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        },
+      );
       closeCancellationAdminModal();
       await refresh();
       setFeedback(response.message || "Cancellation updated.");
       if (response.notification?.reason === "email_failed") {
-        setFeedback(`${response.message || "Cancellation updated."} Customer email notification could not be sent; check Mailtrap configuration.`);
+        setFeedback(
+          `${response.message || "Cancellation updated."} Customer email notification could not be sent; check Mailtrap configuration.`,
+        );
       }
     } catch (error) {
-      $("cancellation-admin-feedback").textContent = error.message || "Unable to update cancellation.";
+      $("cancellation-admin-feedback").textContent =
+        error.message || "Unable to update cancellation.";
     } finally {
       submit.disabled = false;
-      submit.textContent = {
-        approve: "Approve & Cancel Booking",
-        reject: "Reject Request",
-        cancel: "Confirm Cancellation",
-        mark_refund_processing: "Mark Processing",
-        mark_refunded: "Mark Refunded",
-      }[action] || "Confirm";
+      submit.textContent =
+        {
+          approve: "Approve & Cancel Booking",
+          reject: "Reject Request",
+          cancel: "Confirm Cancellation",
+          mark_refund_processing: "Mark Processing",
+          mark_refunded: "Mark Refunded",
+        }[action] || "Confirm";
     }
   }
 
@@ -1419,22 +1442,42 @@
           lifecycleLabel,
         ),
       );
-      const latestCancellationRequest = Array.isArray(booking.cancellationRequests)
+      const latestCancellationRequest = Array.isArray(
+        booking.cancellationRequests,
+      )
         ? booking.cancellationRequests[booking.cancellationRequests.length - 1]
         : null;
-      if (bookingLifecycle === "cancellation_requested" && latestCancellationRequest) {
+      if (
+        bookingLifecycle === "cancellation_requested" &&
+        latestCancellationRequest
+      ) {
         paymentBlock.append(
-          makeText("small", "payment-choice-note", `Requested: ${date(latestCancellationRequest.requestedAt)} · ${latestCancellationRequest.reason}`),
+          makeText(
+            "small",
+            "payment-choice-note",
+            `Requested: ${date(latestCancellationRequest.requestedAt)} · ${latestCancellationRequest.reason}`,
+          ),
         );
       }
-      if (bookingLifecycle === "cancelled" && Number(booking.refundAmount || 0) > 0) {
+      if (
+        bookingLifecycle === "cancelled" &&
+        Number(booking.refundAmount || 0) > 0
+      ) {
         paymentBlock.append(
-          makeText("small", "payment-choice-note", `Refund ${money(booking.refundAmount)} · ${String(booking.refundStatus || "pending").replace(/_/g, " ")}`),
+          makeText(
+            "small",
+            "payment-choice-note",
+            `Refund ${money(booking.refundAmount)} · ${String(booking.refundStatus || "pending").replace(/_/g, " ")}`,
+          ),
         );
       }
       if (bookingLifecycle === "cancelled" && booking.cancellationReason) {
         paymentBlock.append(
-          makeText("small", "payment-choice-note", `Reason: ${booking.cancellationReason}`),
+          makeText(
+            "small",
+            "payment-choice-note",
+            `Reason: ${booking.cancellationReason}`,
+          ),
         );
       }
       if (booking.initialPaymentChoice) {
@@ -1493,18 +1536,26 @@
       const actionStack = document.createElement("div");
       actionStack.className = "row-actions";
       if (bookingLifecycle === "cancellation_requested") {
-        const requestReason = latestCancellationRequest?.reason || "Customer requested cancellation";
-        actionStack.append(makeText("small", "cancellation-request-summary", requestReason));
+        const requestReason =
+          latestCancellationRequest?.reason ||
+          "Customer requested cancellation";
+        actionStack.append(
+          makeText("small", "cancellation-request-summary", requestReason),
+        );
         const approveButton = document.createElement("button");
         approveButton.type = "button";
         approveButton.className = "table-action-btn cancellation-approve-btn";
         approveButton.textContent = "Approve Cancellation";
-        approveButton.addEventListener("click", () => openCancellationAdminModal(booking, "approve"));
+        approveButton.addEventListener("click", () =>
+          openCancellationAdminModal(booking, "approve"),
+        );
         const rejectButton = document.createElement("button");
         rejectButton.type = "button";
         rejectButton.className = "table-action-btn cancellation-reject-btn";
         rejectButton.textContent = "Reject Request";
-        rejectButton.addEventListener("click", () => openCancellationAdminModal(booking, "reject"));
+        rejectButton.addEventListener("click", () =>
+          openCancellationAdminModal(booking, "reject"),
+        );
         actionStack.append(approveButton, rejectButton);
       } else if (
         bookingLifecycle === "confirmed" &&
@@ -1515,22 +1566,32 @@
         cancelButton.type = "button";
         cancelButton.className = "table-action-btn cancellation-reject-btn";
         cancelButton.textContent = "Cancel Booking";
-        cancelButton.addEventListener("click", () => openCancellationAdminModal(booking, "cancel"));
+        cancelButton.addEventListener("click", () =>
+          openCancellationAdminModal(booking, "cancel"),
+        );
         actionStack.append(cancelButton);
-      } else if (bookingLifecycle === "cancelled" && Number(booking.refundAmount || 0) > 0 && ["pending", "processing"].includes(booking.refundStatus)) {
+      } else if (
+        bookingLifecycle === "cancelled" &&
+        Number(booking.refundAmount || 0) > 0 &&
+        ["pending", "processing"].includes(booking.refundStatus)
+      ) {
         if (booking.refundStatus === "pending") {
           const processingButton = document.createElement("button");
           processingButton.type = "button";
           processingButton.className = "table-action-btn";
           processingButton.textContent = "Mark Refund Processing";
-          processingButton.addEventListener("click", () => openCancellationAdminModal(booking, "mark_refund_processing"));
+          processingButton.addEventListener("click", () =>
+            openCancellationAdminModal(booking, "mark_refund_processing"),
+          );
           actionStack.append(processingButton);
         }
         const refundedButton = document.createElement("button");
         refundedButton.type = "button";
         refundedButton.className = "table-action-btn cancellation-approve-btn";
         refundedButton.textContent = "Mark Refunded";
-        refundedButton.addEventListener("click", () => openCancellationAdminModal(booking, "mark_refunded"));
+        refundedButton.addEventListener("click", () =>
+          openCancellationAdminModal(booking, "mark_refunded"),
+        );
         actionStack.append(refundedButton);
       }
       const isReceiptEligible = !["pending", "failed", "cancelled"].includes(
@@ -1720,79 +1781,79 @@
       }
 
       if (bookingLifecycle === "confirmed") {
-      const guestBtn = document.createElement("button");
-      guestBtn.type = "button";
-      guestBtn.className = "table-action-btn";
+        const guestBtn = document.createElement("button");
+        guestBtn.type = "button";
+        guestBtn.className = "table-action-btn";
 
-      guestBtn.textContent = booking.guestAccessApproved
-        ? "Download Guest QR"
-        : "Start Guest Sharing";
+        guestBtn.textContent = booking.guestAccessApproved
+          ? "Download Guest QR"
+          : "Start Guest Sharing";
 
-      guestBtn.addEventListener("click", async () => {
-        guestBtn.disabled = true;
-        guestBtn.textContent = "Preparing QR...";
+        guestBtn.addEventListener("click", async () => {
+          guestBtn.disabled = true;
+          guestBtn.textContent = "Preparing QR...";
 
-        try {
-          // CASE 1: Guest sharing is already active.
-          // Download directly without another API request.
-          if (booking.guestAccessApproved && booking.guestAccessCode) {
-            const guestUrl = new URL(
-              "/guestGallery.html",
-              window.location.origin,
+          try {
+            // CASE 1: Guest sharing is already active.
+            // Download directly without another API request.
+            if (booking.guestAccessApproved && booking.guestAccessCode) {
+              const guestUrl = new URL(
+                "/guestGallery.html",
+                window.location.origin,
+              );
+
+              guestUrl.searchParams.set("code", booking.guestAccessCode);
+
+              await window.downloadGuestQrPng(
+                guestUrl.toString(),
+                booking.clientDetails?.name || "Wedding",
+              );
+
+              setFeedback("Guest QR download initiated successfully.");
+              return;
+            }
+
+            // CASE 2: Guest sharing has not been activated.
+            const result = await api(
+              `/galleries/admin/${encodeURIComponent(booking._id)}/guest-access`,
+              {
+                method: "PATCH",
+                body: JSON.stringify({
+                  approved: true,
+                  days: 15,
+                  publishGallery: !booking.galleryPublishedAt,
+                }),
+              },
             );
 
-            guestUrl.searchParams.set("code", booking.guestAccessCode);
+            const code = result.data?.guestAccessCode;
 
-            await window.downloadGuestQrPng(
-              guestUrl.toString(),
-              booking.clientDetails?.name || "Wedding",
+            if (!code) {
+              throw new Error(
+                "Guest access code was not returned by the server.",
+              );
+            }
+
+            // Update local booking data.
+            booking.guestAccessApproved = true;
+            booking.guestAccessCode = code;
+            booking.guestAccessExpiresAt = result.data.guestAccessExpiresAt;
+
+            setFeedback(
+              `Guest sharing activated successfully. Click Download Guest QR to download. Expiry: ${date(booking.guestAccessExpiresAt)}.`,
             );
-
-            setFeedback("Guest QR download initiated successfully.");
-            return;
+          } catch (err) {
+            setFeedback(`QR error: ${err.message}`);
+            console.error("Guest QR error:", err);
+          } finally {
+            guestBtn.disabled = false;
+            guestBtn.textContent = booking.guestAccessApproved
+              ? "Download Guest QR"
+              : "Start Guest Sharing";
           }
+        });
 
-          // CASE 2: Guest sharing has not been activated.
-          const result = await api(
-            `/galleries/admin/${encodeURIComponent(booking._id)}/guest-access`,
-            {
-              method: "PATCH",
-              body: JSON.stringify({
-                approved: true,
-                days: 15,
-                publishGallery: !booking.galleryPublishedAt,
-              }),
-            },
-          );
-
-          const code = result.data?.guestAccessCode;
-
-          if (!code) {
-            throw new Error(
-              "Guest access code was not returned by the server.",
-            );
-          }
-
-          // Update local booking data.
-          booking.guestAccessApproved = true;
-          booking.guestAccessCode = code;
-          booking.guestAccessExpiresAt = result.data.guestAccessExpiresAt;
-
-          setFeedback(
-            `Guest sharing activated successfully. Click Download Guest QR to download. Expiry: ${date(booking.guestAccessExpiresAt)}.`,
-          );
-        } catch (err) {
-          setFeedback(`QR error: ${err.message}`);
-          console.error("Guest QR error:", err);
-        } finally {
-          guestBtn.disabled = false;
-          guestBtn.textContent = booking.guestAccessApproved
-            ? "Download Guest QR"
-            : "Start Guest Sharing";
-        }
-      });
-
-      actionStack.append(guestBtn);
+        actionStack.append(guestBtn);
       }
 
       // Append actions to the Actions table cell.
@@ -2503,12 +2564,85 @@
             "No WhatsApp messages recorded for this number yet. Once this customer messages your studio WhatsApp number, their chat will appear here.",
           ),
         );
-      } else {
+      } else
         messages.forEach((msg) => {
           const isOut = msg.direction === "outbound";
           const bubble = document.createElement("div");
           bubble.className = `wa-bubble ${isOut ? "wa-bubble-outbound" : "wa-bubble-inbound"}`;
-          bubble.append(document.createTextNode(msg.body || ""));
+
+          const mediaUrl = String(msg.mediaUrl || "").trim();
+          const mime = String(msg.mediaMimeType || "").toLowerCase();
+          const msgType = String(msg.type || "text").toLowerCase();
+          const isImage =
+            msgType === "image" ||
+            mime.startsWith("image/") ||
+            /\.(jpe?g|png|webp|gif)(\?|$)/i.test(mediaUrl);
+          const isVideo =
+            msgType === "video" ||
+            mime.startsWith("video/") ||
+            /\.(mp4|3gp|mov|webm)(\?|$)/i.test(mediaUrl);
+          const isAudio =
+            msgType === "audio" ||
+            mime.startsWith("audio/") ||
+            /\.(ogg|mp3|m4a|wav|aac)(\?|$)/i.test(mediaUrl);
+
+          if (mediaUrl && isImage) {
+            const img = document.createElement("img");
+            img.className = "wa-media-img";
+            img.src = mediaUrl;
+            img.alt =
+              msg.body && msg.body !== "[image message]"
+                ? msg.body
+                : "WhatsApp image";
+            img.loading = "lazy";
+            img.addEventListener("click", () =>
+              openWaImageLightbox(mediaUrl, img.alt),
+            );
+            bubble.append(img);
+          } else if (mediaUrl && isVideo) {
+            const video = document.createElement("video");
+            video.className = "wa-media-video";
+            video.src = mediaUrl;
+            video.controls = true;
+            video.preload = "metadata";
+            bubble.append(video);
+          } else if (mediaUrl && isAudio) {
+            const audio = document.createElement("audio");
+            audio.className = "wa-media-audio";
+            audio.src = mediaUrl;
+            audio.controls = true;
+            audio.preload = "metadata";
+            bubble.append(audio);
+          } else if (mediaUrl) {
+            const fileLink = document.createElement("a");
+            fileLink.className = "wa-media-file-link";
+            fileLink.href = mediaUrl;
+            fileLink.target = "_blank";
+            fileLink.rel = "noopener noreferrer";
+            fileLink.textContent =
+              msg.body && !/^\[.*\]$/.test(msg.body)
+                ? `📎 ${msg.body}`
+                : "📎 Open attachment";
+            bubble.append(fileLink);
+          }
+
+          const hasCaption =
+            msg.body &&
+            !(
+              mediaUrl &&
+              (isImage || isVideo || isAudio) &&
+              /^\[(image|video|audio|document|media) message\]$/i.test(
+                msg.body.trim(),
+              )
+            );
+
+          if (hasCaption) {
+            const captionEl = document.createElement("div");
+            captionEl.className = mediaUrl ? "wa-media-caption" : "";
+            captionEl.append(document.createTextNode(msg.body));
+            bubble.append(captionEl);
+          }
+
           const senderTag = isOut
             ? msg.senderType === "bot"
               ? "Auto-bot · "
@@ -2523,10 +2657,6 @@
           );
           msgBox.append(bubble);
         });
-        if (!silent || wasNearBottom) {
-          msgBox.scrollTop = msgBox.scrollHeight;
-        }
-      }
 
       if (!silent) {
         await loadWaConversations({ silent: true });
@@ -2557,6 +2687,55 @@
         });
       }
     }, 12000);
+  }
+
+  function openWaImageLightbox(url, altText = "WhatsApp image") {
+    if (!url) return;
+    let overlay = $("wa-image-lightbox");
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.id = "wa-image-lightbox";
+      overlay.className = "admin-modal-overlay wa-lightbox-overlay";
+      overlay.hidden = true;
+
+      const dialog = document.createElement("div");
+      dialog.className = "wa-lightbox-dialog";
+
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "modal-close-btn wa-lightbox-close";
+      closeBtn.setAttribute("aria-label", "Close preview");
+      closeBtn.textContent = "×";
+      closeBtn.addEventListener("click", closeWaImageLightbox);
+
+      const img = document.createElement("img");
+      img.id = "wa-lightbox-img";
+      img.className = "wa-lightbox-img";
+
+      const openOrig = document.createElement("a");
+      openOrig.id = "wa-lightbox-open-orig";
+      openOrig.className = "wa-lightbox-orig-link";
+      openOrig.target = "_blank";
+      openOrig.rel = "noopener noreferrer";
+      openOrig.textContent = "Open original in new tab ↗";
+
+      dialog.append(closeBtn, img, openOrig);
+      overlay.append(dialog);
+      overlay.addEventListener("click", (e) => {
+        if (e.target === overlay) closeWaImageLightbox();
+      });
+      document.body.append(overlay);
+    }
+
+    $("wa-lightbox-img").src = url;
+    $("wa-lightbox-img").alt = altText;
+    $("wa-lightbox-open-orig").href = url;
+    overlay.hidden = false;
+  }
+
+  function closeWaImageLightbox() {
+    const overlay = $("wa-image-lightbox");
+    if (overlay) overlay.hidden = true;
   }
 
   function closeWhatsappInbox() {
@@ -2639,7 +2818,13 @@
     showLogin("You have been logged out.");
   });
 
-  ["status-filter", "source-filter", "booking-lifecycle-filter", "from-date", "to-date"].forEach((id) => {
+  [
+    "status-filter",
+    "source-filter",
+    "booking-lifecycle-filter",
+    "from-date",
+    "to-date",
+  ].forEach((id) => {
     $(id).addEventListener("change", () => {
       state.page = 1;
       loadBookings().catch((error) => setFeedback(error.message));
@@ -2701,12 +2886,22 @@
   });
 
   $("add-offline-booking-btn").addEventListener("click", openOfflineModal);
-  $("close-cancellation-admin-modal")?.addEventListener("click", closeCancellationAdminModal);
-  $("cancel-cancellation-admin")?.addEventListener("click", closeCancellationAdminModal);
+  $("close-cancellation-admin-modal")?.addEventListener(
+    "click",
+    closeCancellationAdminModal,
+  );
+  $("cancel-cancellation-admin")?.addEventListener(
+    "click",
+    closeCancellationAdminModal,
+  );
   $("cancellation-admin-modal")?.addEventListener("click", (event) => {
-    if (event.target === $("cancellation-admin-modal")) closeCancellationAdminModal();
+    if (event.target === $("cancellation-admin-modal"))
+      closeCancellationAdminModal();
   });
-  $("cancellation-admin-form")?.addEventListener("submit", submitCancellationAdminAction);
+  $("cancellation-admin-form")?.addEventListener(
+    "submit",
+    submitCancellationAdminAction,
+  );
   $("close-offline-modal").addEventListener("click", closeOfflineModal);
   $("cancel-offline-booking").addEventListener("click", closeOfflineModal);
   $("offline-booking-modal").addEventListener("click", (event) => {
@@ -2992,6 +3187,10 @@
   });
 
   document.addEventListener("keydown", (event) => {
+    if ($("wa-image-lightbox") && !$("wa-image-lightbox").hidden) {
+      closeWaImageLightbox();
+      return;
+    }
     if (event.key !== "Escape") return;
     if (eventDateOverlay && !eventDateOverlay.classList.contains("hidden")) {
       closeAdminCalendarPicker(null);
