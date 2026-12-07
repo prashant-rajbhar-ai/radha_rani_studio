@@ -100,6 +100,7 @@ exports.getDashboardSummary = catchAsync(async (req, res) => {
   const today = new Date(`${todayIndia}T00:00:00.000Z`);
 
   const [summary] = await Booking.aggregate([
+    { $match: { isDemo: { $ne: true } } },
     {
       $group: {
         _id: null,
@@ -156,6 +157,7 @@ exports.getDashboardSummary = catchAsync(async (req, res) => {
   ]);
 
   const upcomingBookings = await Booking.countDocuments({
+    isDemo: { $ne: true },
     paymentStatus: { $nin: ['failed', 'cancelled'] },
     $or: [
       { eventDate: { $gte: today } },
@@ -260,17 +262,18 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
   const email = String(req.body.email || '')
     .trim()
     .toLowerCase();
+  const isDemo = req.body.isDemo === true;
   if (email && !validator.isEmail(email))
     return next(
       new AppError('Please provide a valid customer email address.', 400),
     );
-  if (!OFFLINE_PAYMENT_METHODS.includes(req.body.paymentMethod)) {
+  if (!isDemo && !OFFLINE_PAYMENT_METHODS.includes(req.body.paymentMethod)) {
     return next(
       new AppError('Select how the initial offline payment was received.', 400),
     );
   }
   const paymentChoice = req.body.paymentChoice || 'advance';
-  if (!['advance', 'full'].includes(paymentChoice)) {
+  if (!isDemo && !['advance', 'full'].includes(paymentChoice)) {
     return next(
       new AppError(
         'Choose either the 10% advance or full booking payment.',
@@ -278,7 +281,7 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
       ),
     );
   }
-  if (req.body.advancePolicyAccepted !== true) {
+  if (!isDemo && req.body.advancePolicyAccepted !== true) {
     return next(
       new AppError(
         'Confirm that the customer has been informed of and accepted the payment and cancellation policy.',
@@ -307,15 +310,17 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
     req.body.cloudPlan,
     req.body.cloudRetentionDays,
   );
-  const cloudAddonCharge = roundMoney(cloudSelection.cloudAddonCharge || 0);
+  const cloudAddonCharge = isDemo
+    ? 0
+    : roundMoney(cloudSelection.cloudAddonCharge || 0);
 
   // Admin can optionally override extraDaysCharge for custom offline deals
   const hasManualExtraDays =
     req.body.extraDaysCharge !== undefined &&
     req.body.extraDaysCharge !== null &&
     String(req.body.extraDaysCharge).trim() !== '';
-  let extraDaysCharge = dayPricing.extraDaysCharge;
-  if (hasManualExtraDays) {
+  let extraDaysCharge = isDemo ? 0 : dayPricing.extraDaysCharge;
+  if (hasManualExtraDays && !isDemo) {
     const parsedExtra = roundMoney(req.body.extraDaysCharge);
     if (!Number.isFinite(parsedExtra) || parsedExtra < 0) {
       return next(
@@ -338,7 +343,10 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
   let travelCharge = 0;
   let travelDistanceKm = null;
 
-  if (hasManualTravel) {
+  if (isDemo) {
+    travelCharge = 0;
+    travelDistanceKm = null;
+  } else if (hasManualTravel) {
     const parsedTravel = roundMoney(req.body.travelCharge);
     if (!Number.isFinite(parsedTravel) || parsedTravel < 0) {
       return next(
@@ -357,12 +365,18 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
 
   await ensureEventDatesAvailable(eventDateKeys);
 
-  const basePackagePrice = dayPricing.basePackagePrice;
-  const price = roundMoney(
-    basePackagePrice + extraDaysCharge + travelCharge + cloudAddonCharge,
-  );
-  const advanceAmount = calculateAdvance(price);
-  const initialPaymentAmount = paymentChoice === 'full' ? price : advanceAmount;
+  const basePackagePrice = isDemo ? 0 : dayPricing.basePackagePrice;
+  const price = isDemo
+    ? 0
+    : roundMoney(
+        basePackagePrice + extraDaysCharge + travelCharge + cloudAddonCharge,
+      );
+  const advanceAmount = isDemo ? 0 : calculateAdvance(price);
+  const initialPaymentAmount = isDemo
+    ? 0
+    : paymentChoice === 'full'
+      ? price
+      : advanceAmount;
   const balanceDue = roundMoney(Math.max(price - initialPaymentAmount, 0));
 
   const booking = {
@@ -370,6 +384,7 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
     clientDetails: { name: customerName, email, phoneNumber },
     createdBy: req.user.id,
     bookingSource: 'offline',
+    isDemo,
     price,
     basePackagePrice,
     includedDays: dayPricing.includedDays,
@@ -386,32 +401,34 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
     qrCardsIncluded: cloudSelection.qrCardsIncluded,
     advancePercentage: ADVANCE_PERCENTAGE,
     advanceAmount,
-    initialPaymentChoice: paymentChoice,
+    initialPaymentChoice: isDemo ? undefined : paymentChoice,
     initialPaymentAmount,
     amountPaid: initialPaymentAmount,
     balanceDue,
-    paymentEntries: [
-      {
-        amount: initialPaymentAmount,
-        method: req.body.paymentMethod,
-        referenceId: String(req.body.paymentReference || '')
-          .trim()
-          .slice(0, 120),
-        paidAt: new Date(),
-        note:
-          paymentChoice === 'full'
-            ? 'Full package payment recorded by administrator for an offline booking.'
-            : `${ADVANCE_PERCENTAGE}% offline booking advance recorded by administrator.`,
-        recordedBy: req.user.id,
-      },
-    ],
+    paymentEntries: isDemo
+      ? []
+      : [
+          {
+            amount: initialPaymentAmount,
+            method: req.body.paymentMethod,
+            referenceId: String(req.body.paymentReference || '')
+              .trim()
+              .slice(0, 120),
+            paidAt: new Date(),
+            note:
+              paymentChoice === 'full'
+                ? 'Full package payment recorded by administrator for an offline booking.'
+                : `${ADVANCE_PERCENTAGE}% offline booking advance recorded by administrator.`,
+            recordedBy: req.user.id,
+          },
+        ],
     eventDate,
     eventDateKey,
     eventDateKeys,
     eventSchedule,
     eventLocation,
     paymentStatus: balanceDue <= 0 ? 'paid' : 'partially_paid',
-    policyAcceptedAt: new Date(),
+    policyAcceptedAt: isDemo ? undefined : new Date(),
     adminNotes: String(req.body.adminNotes || '')
       .trim()
       .slice(0, 1000),
@@ -433,16 +450,18 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
   }
 
   const populated = await Booking.findById(created._id);
-  const [receiptEmail, receiptWhatsapp] = await Promise.all([
-    sendAndTrackReceiptEmail(populated, {
-      isBalancePayment: false,
-      latestPaymentAmount: initialPaymentAmount,
-    }),
-    sendAndTrackReceiptWhatsapp(populated, {
-      isBalancePayment: false,
-      latestPaymentAmount: initialPaymentAmount,
-    }),
-  ]);
+  const [receiptEmail, receiptWhatsapp] = isDemo
+    ? [{ sent: false, reason: 'demo_booking' }, { sent: false, reason: 'demo_booking' }]
+    : await Promise.all([
+        sendAndTrackReceiptEmail(populated, {
+          isBalancePayment: false,
+          latestPaymentAmount: initialPaymentAmount,
+        }),
+        sendAndTrackReceiptWhatsapp(populated, {
+          isBalancePayment: false,
+          latestPaymentAmount: initialPaymentAmount,
+        }),
+      ]);
 
   const dateLabel = totalDays > 1 ? `${totalDays} event dates` : 'event date';
 
@@ -450,8 +469,9 @@ exports.createOfflineBooking = catchAsync(async (req, res, next) => {
     status: 'success',
     receiptEmail,
     receiptWhatsapp,
-    message:
-      paymentChoice === 'full'
+    message: isDemo
+      ? `Demo booking saved at ₹0. The ${dateLabel} is reserved; no payment or receipt was recorded.`
+      : paymentChoice === 'full'
         ? `Offline booking saved. Full payment recorded and ${dateLabel} reserved.`
         : `Offline booking saved. The 20% advance was recorded and ${dateLabel} reserved.`,
     data: { booking: populated },

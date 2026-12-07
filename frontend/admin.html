@@ -504,6 +504,16 @@
               <option value="">Loading packages…</option>
             </select></label
           >
+          <label class="full-span payment-choice-option">
+            <input id="offline-is-demo" name="isDemo" type="checkbox" />
+            <span>
+              <strong>Demo booking — ₹0 (no payment recorded)</strong>
+              <small>Reserves the selected date and keeps Guest QR features available. Excluded from revenue and booking statistics.</small>
+            </span>
+          </label>
+          <p id="offline-demo-notice" class="full-span muted" hidden>
+            Demo mode is enabled. Payment fields are ignored, no receipt is sent, and all booking charges are set to ₹0. Choose a cloud plan with Guest QR access if you want to demonstrate the guest gallery.
+          </p>
 
           <div class="offline-date-field">
             <span class="offline-field-label">Event date(s)</span>

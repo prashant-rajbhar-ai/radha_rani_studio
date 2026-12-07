@@ -1944,11 +1944,18 @@
   }
 
   function updateOfflinePricePreview() {
+    const isDemo = Boolean($("offline-is-demo")?.checked);
     const pkg = getSelectedOfflinePackage();
     const { amount: travelCharge, isManual } = getEffectiveOfflineTravel();
     const travelPreviewEl = $("offline-travel-preview");
     if (travelPreviewEl) {
-      if (!isManual && state.offlineTravel && !state.offlineTravel.available) {
+      if (isDemo) {
+        travelPreviewEl.textContent = money(0);
+      } else if (
+        !isManual &&
+        state.offlineTravel &&
+        !state.offlineTravel.available
+      ) {
         travelPreviewEl.textContent = "Outside range";
       } else {
         travelPreviewEl.textContent = money(travelCharge);
@@ -1968,15 +1975,17 @@
     const extraDaysCharge = getEffectiveOfflineExtraDaysCharge(pkg);
     const cloudPlan = getSelectedOfflineCloudPlan(pkg);
 
-    const packageSubtotal = roundMoney(basePrice + extraDaysCharge);
+    const packageSubtotal = isDemo
+      ? 0
+      : roundMoney(basePrice + extraDaysCharge);
 
-    const totalPrice = roundMoney(
-      packageSubtotal + travelCharge + cloudPlan.price,
-    );
+    const totalPrice = isDemo
+      ? 0
+      : roundMoney(packageSubtotal + travelCharge + cloudPlan.price);
 
     const cloudPreview = $("offline-cloud-preview");
     if (cloudPreview) {
-      cloudPreview.textContent = money(cloudPlan.price);
+      cloudPreview.textContent = money(isDemo ? 0 : cloudPlan.price);
     }
     const advPct = Number(
       state.offlineTravel?.pricing?.advancePercentage ??
@@ -1988,8 +1997,9 @@
       paymentChoice === "full" ? totalPrice : advance;
 
     $("offline-package-price").textContent = money(packageSubtotal);
-    $("offline-initial-payment-label").textContent =
-      paymentChoice === "full"
+    $("offline-initial-payment-label").textContent = isDemo
+      ? "Demo booking — no payment"
+      : paymentChoice === "full"
         ? "Full payment received now"
         : `${advPct}% advance received now`;
     $("offline-initial-payment-amount").textContent =
@@ -1997,6 +2007,31 @@
     $("offline-balance-due").textContent = money(
       Math.max(roundMoney(totalPrice - initialPaymentAmount), 0),
     );
+  }
+
+  function updateOfflineDemoMode() {
+    const isDemo = Boolean($("offline-is-demo")?.checked);
+    const paymentChoice = $("offline-payment-choice");
+    const paymentMethod = $("offline-payment-method");
+    const policyCheckbox = document.querySelector(
+      '#offline-booking-form [name="advancePolicyAccepted"]',
+    );
+    if (paymentChoice) {
+      paymentChoice.required = !isDemo;
+      paymentChoice.disabled = isDemo;
+    }
+    if (paymentMethod) {
+      paymentMethod.required = !isDemo;
+      paymentMethod.disabled = isDemo;
+    }
+    if (policyCheckbox) {
+      policyCheckbox.required = !isDemo;
+      policyCheckbox.disabled = isDemo;
+      if (isDemo) policyCheckbox.checked = false;
+    }
+    const notice = $("offline-demo-notice");
+    if (notice) notice.hidden = !isDemo;
+    updateOfflinePricePreview();
   }
 
   function scheduleOfflineLocationCheck() {
@@ -2061,6 +2096,7 @@
     state.offlineSchedule = [];
     $("offline-booking-modal").hidden = true;
     $("offline-booking-form").reset();
+    updateOfflineDemoMode();
     setFeedback("", "offline-booking-feedback");
     setOfflineDateFeedback("");
     renderOfflineScheduleSummary();
@@ -2078,6 +2114,7 @@
     setFeedback("", "offline-booking-feedback");
     setOfflineDateFeedback("");
     $("offline-booking-form").reset();
+    updateOfflineDemoMode();
     $("offline-payment-choice").value = "advance";
     renderOfflineScheduleSummary();
     setOfflineTravelStatus(
@@ -2522,6 +2559,7 @@
     .forEach((radio) => {
       radio.addEventListener("change", updateOfflinePricePreview);
     });
+  $("offline-is-demo")?.addEventListener("change", updateOfflineDemoMode);
   $("offline-travel-charge")?.addEventListener(
     "input",
     updateOfflinePricePreview,
@@ -2588,6 +2626,7 @@
       phoneNumber: String(formData.get("phoneNumber") || "").trim(),
       email: String(formData.get("email") || "").trim(),
       packageId: String(formData.get("packageId") || ""),
+      isDemo: Boolean($("offline-is-demo")?.checked),
       cloudPlan: selectedCloudPlan.plan,
       cloudRetentionDays: selectedCloudPlan.days,
       eventDate: state.offlineSchedule[0].dateKey,

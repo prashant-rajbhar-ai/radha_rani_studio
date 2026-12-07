@@ -93,8 +93,10 @@ const bookingSchema = new mongoose.Schema(
       default: 'online',
       index: true,
     },
+    // Demo bookings can be zero-value; ordinary bookings must remain above zero.
+    isDemo: { type: Boolean, default: false, index: true },
     // Total booking price = package + extra days + travel + cloud add-on
-    price: { type: Number, required: true, min: 0.01 },
+    price: { type: Number, required: true, min: 0 },
     basePackagePrice: { type: Number, min: 0 },
     includedDays: { type: Number, min: 1, default: 1 },
     extraDaysCount: { type: Number, min: 0, default: 0 },
@@ -245,6 +247,13 @@ bookingSchema.pre(/^find/, function populateBookingRelations(next) {
     path: 'package',
     select: 'name price imageCover cloudServiceEligible',
   });
+  next();
+});
+
+bookingSchema.pre('validate', function validateDemoPrice(next) {
+  if (!this.isDemo && this.price < 0.01) {
+    this.invalidate('price', 'Regular bookings must have a price greater than zero.');
+  }
   next();
 });
 
