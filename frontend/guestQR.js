@@ -31,11 +31,12 @@
     const outer = moduleSize * 7;
     const inset = moduleSize;
 
-    // Rounded outer frame, white ring, and rounded dark centre.
+    // More circular outer frame
     ctx.fillStyle = QR_DARK;
-    roundedRect(ctx, x, y, outer, outer, moduleSize * 0.8);
+    roundedRect(ctx, x, y, outer, outer, moduleSize * 1.6);
     ctx.fill();
 
+    // Rounded white inner ring
     ctx.fillStyle = QR_LIGHT;
     roundedRect(
       ctx,
@@ -43,10 +44,11 @@
       y + inset,
       outer - inset * 2,
       outer - inset * 2,
-      moduleSize * 0.5,
+      moduleSize * 1.1,
     );
     ctx.fill();
 
+    // Rounded dark centre
     ctx.fillStyle = QR_DARK;
     roundedRect(
       ctx,
@@ -54,7 +56,7 @@
       y + inset * 2,
       outer - inset * 4,
       outer - inset * 4,
-      moduleSize * 0.35,
+      moduleSize * 0.8,
     );
     ctx.fill();
   }
