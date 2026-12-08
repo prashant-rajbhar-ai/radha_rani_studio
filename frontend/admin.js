@@ -1170,7 +1170,18 @@
   }
 
   function getBookingLifecycle(booking) {
-    if (booking.paymentStatus === "cancelled") return "cancelled";
+    if (
+      booking.paymentStatus === "cancelled" ||
+      booking.bookingStatus === "cancelled"
+    ) {
+      return "cancelled";
+    }
+
+    // An unverified or failed payment is not a confirmed booking.
+    if (["pending", "failed"].includes(booking.paymentStatus)) {
+      return "not_confirmed";
+    }
+
     return booking.bookingStatus || "confirmed";
   }
 
@@ -1435,13 +1446,19 @@
       );
       const bookingLifecycle = getBookingLifecycle(booking);
       const lifecycleLabel = bookingLifecycle.replace(/_/g, " ");
+      const lifecycleClass =
+        bookingLifecycle === "cancelled"
+          ? "status-cancelled"
+          : bookingLifecycle === "cancellation_requested"
+            ? "status-partially_paid"
+            : bookingLifecycle === "not_confirmed"
+              ? "status-failed"
+              : "status-paid";
+
       paymentBlock.append(
-        makeText(
-          "span",
-          `status ${bookingLifecycle === "cancelled" ? "status-cancelled" : bookingLifecycle === "cancellation_requested" ? "status-partially_paid" : "status-paid"}`,
-          lifecycleLabel,
-        ),
+        makeText("span", `status ${lifecycleClass}`, lifecycleLabel),
       );
+
       const latestCancellationRequest = Array.isArray(
         booking.cancellationRequests,
       )
