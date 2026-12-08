@@ -33,7 +33,10 @@ const ALLOWED_RETENTION_DAYS = new Set([0, 7, 90, 180, 365]);
 function isCloudEligibleBooking(booking) {
   // A finalized cancellation revokes client and guest access to this gallery.
   // A pending cancellation request does not, because the booking is still active.
-  if (booking.bookingStatus === 'cancelled' || booking.paymentStatus === 'cancelled') {
+  if (
+    booking.bookingStatus === 'cancelled' ||
+    booking.paymentStatus === 'cancelled'
+  ) {
     return false;
   }
   if (booking.cloudServiceEnabled === false) return false;
@@ -541,7 +544,7 @@ router.patch(
           guestAccessDays: booking.guestAccessDays || 0,
           guestAccessExpiresAt: booking.guestAccessExpiresAt || null,
           guestUrl: booking.guestAccessCode
-            ? `https://radharanistudio.in/guestGallery.html?code=${booking.guestAccessCode}`
+            ? `https://radharanistudio.in/g/${booking.guestAccessCode}`
             : '',
         },
       });

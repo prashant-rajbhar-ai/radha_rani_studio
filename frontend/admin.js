@@ -1797,15 +1797,12 @@
             // CASE 1: Guest sharing is already active.
             // Download directly without another API request.
             if (booking.guestAccessApproved && booking.guestAccessCode) {
-              const guestUrl = new URL(
-                "/guestGallery.html",
-                window.location.origin,
-              );
-
-              guestUrl.searchParams.set("code", booking.guestAccessCode);
+              const guestUrl = `${window.location.origin}/g/${encodeURIComponent(
+                booking.guestAccessCode,
+              )}`;
 
               await window.downloadGuestQrPng(
-                guestUrl.toString(),
+                guestUrl,
                 booking.clientDetails?.name || "Wedding",
               );
 

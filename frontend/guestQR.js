@@ -153,7 +153,7 @@
 
     // Generate the QR matrix directly so its modules can be drawn as dots.
     const qr = window.QRCode.create(guestUrl, {
-      errorCorrectionLevel: "Q",
+      errorCorrectionLevel: label === "Homepage" ? "Q" : "M",
     });
 
     const canvas = document.createElement("canvas");
