@@ -244,10 +244,12 @@ function buildBookingCard(booking) {
 
   const cloudPlanKey = String(booking.cloudPlan || "").toLowerCase();
   const cloudLabel =
-    CLOUD_PLAN_LABELS[cloudPlanKey] ||
-    (Number(booking.cloudRetentionDays || 0) > 0
-      ? `${booking.cloudRetentionDays}-Day Cloud Gallery`
-      : CLOUD_PLAN_LABELS.none);
+    cloudPlanKey === "7d" && Number(booking.guestAccessDays) > 0
+      ? "7-Day Free Client Preview + 7-Day Guest QR"
+      : CLOUD_PLAN_LABELS[cloudPlanKey] ||
+        (Number(booking.cloudRetentionDays || 0) > 0
+          ? `${booking.cloudRetentionDays}-Day Cloud Gallery`
+          : CLOUD_PLAN_LABELS.none);
 
   const entries = Array.isArray(booking.paymentEntries)
     ? booking.paymentEntries

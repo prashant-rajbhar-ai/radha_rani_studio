@@ -138,7 +138,7 @@
 
   const OFFLINE_CLOUD_PLANS = {
     none: { days: 0, price: 0, label: "No Cloud Service" },
-    "7d": { days: 7, price: 0, label: "7-Day Free Client Preview" },
+    "7d": { days: 7, price: 0, label: "7-Day Free Client Preview + 7-Day Guest QR" },
     "90d": { days: 90, price: 1499, label: "3 Months Cloud + 100 QR Cards" },
     "180d": { days: 180, price: 1999, label: "6 Months Cloud + 100 QR Cards" },
     "365d": { days: 365, price: 2999, label: "12 Months Cloud + 100 QR Cards" },
@@ -237,6 +237,23 @@
     try {
       const res = await fetch(`${API}/bookings/booked-dates`);
       const payload = await res.json().catch(() => ({}));
+      const cloudPlans = payload?.data?.cloudPlans || payload?.cloudPlans;
+      const freePlan = cloudPlans?.['7d'];
+      if (freePlan) {
+        OFFLINE_CLOUD_PLANS['7d'].label = freePlan.label;
+        const option = document
+          .querySelector('input[name="offlineCloudPlan"][value="7d"]')
+          ?.closest('.payment-choice-option');
+        const title = option?.querySelector('strong');
+        const description = option?.querySelector('small');
+        if (title) title.textContent = `${freePlan.label} — ₹0`;
+        if (description) {
+          description.textContent = Number(freePlan.guestDays) > 0
+            ? '7-day client gallery and 7-day guest QR photo access.'
+            : 'Client-only online preview for 7 days.';
+        }
+      }
+
       const rawList = payload?.data?.bookedDates || payload?.bookedDates || [];
       if (Array.isArray(rawList)) {
         state.bookedDateKeys = new Set(
@@ -1834,7 +1851,6 @@
                 method: "PATCH",
                 body: JSON.stringify({
                   approved: true,
-                  days: 15,
                   publishGallery: !booking.galleryPublishedAt,
                 }),
               },

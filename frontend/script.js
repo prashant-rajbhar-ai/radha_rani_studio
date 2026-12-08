@@ -1628,6 +1628,23 @@ async function fetchBookedDateKeys() {
   try {
     const res = await fetch(`${BOOKING_API_BASE}/booked-dates`);
     const data = await res.json().catch(() => ({}));
+    const cloudPlans = data?.cloudPlans || data?.data?.cloudPlans;
+    const freePlan = cloudPlans?.['7d'];
+    if (freePlan) {
+      const option = document
+        .querySelector('input[name="cloudPlan"][value="7d"]')
+        ?.closest('.payment-choice-option');
+      const title = option?.querySelector('strong');
+      const description = option?.querySelector('small');
+      if (title) title.textContent = `${freePlan.label} — ₹0`;
+      if (description) {
+        description.textContent = Number(freePlan.guestDays) > 0
+          ? '7-day client gallery + 7-day guest QR photo access. No printed QR cards.'
+          : 'Client-only online preview for 7 days. No guest QR link or printed cards.';
+      }
+      CLOUD_PLAN_CONFIG['7d'].label = freePlan.label;
+    }
+
     const rawList =
       data?.bookedDates || data?.data?.bookedDates || data?.data?.dates || [];
     if (Array.isArray(rawList)) {
@@ -2412,7 +2429,7 @@ function scheduleLocationCheck() {
 );
 const CLOUD_PLAN_CONFIG = {
   none: { days: 0, price: 0, label: "No Cloud Service" },
-  "7d": { days: 7, price: 0, label: "7-Day Free Client Preview" },
+  "7d": { days: 7, price: 0, label: "7-Day Free Client Preview + 7-Day Guest QR" },
   "90d": { days: 90, price: 1499, label: "3 Months Cloud + 100 QR Cards" },
   "180d": { days: 180, price: 1999, label: "6 Months Cloud + 100 QR Cards" },
   "365d": { days: 365, price: 2999, label: "12 Months Cloud + 100 QR Cards" },

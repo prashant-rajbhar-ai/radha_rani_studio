@@ -1,5 +1,11 @@
 'use strict';
 
+// Set FREE_GUEST_QR_ENABLED=false in Render to disable free guest QR
+// entitlements for new 7-day bookings. Existing booking entitlements remain
+// stored on their booking records and are not changed by this setting.
+const FREE_GUEST_QR_ENABLED =
+  String(process.env.FREE_GUEST_QR_ENABLED || 'true').toLowerCase() !== 'false';
+
 const CLOUD_PLANS = Object.freeze({
   none: {
     days: 0,
@@ -13,9 +19,11 @@ const CLOUD_PLANS = Object.freeze({
     days: 7,
     price: 0,
     enabled: true,
-    guestDays: 0,
+    guestDays: FREE_GUEST_QR_ENABLED ? 7 : 0,
     qrCardsIncluded: 0,
-    label: '7-Day Free Client Preview',
+    label: FREE_GUEST_QR_ENABLED
+      ? '7-Day Free Client Preview + 7-Day Guest QR'
+      : '7-Day Free Client Preview',
   },
   '90d': {
     days: 90,

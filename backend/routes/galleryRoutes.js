@@ -114,8 +114,20 @@ function getExpiryFromWeddingDate(booking, days) {
   return new Date(`${expiryDateKey}T23:59:59.999+05:30`);
 }
 
-function getGuestAccessExpiryFromWeddingDate(booking) {
-  return getExpiryFromWeddingDate(booking, 15);
+function getGuestAccessExpiryFromWeddingDate(booking, days) {
+  return getExpiryFromWeddingDate(booking, days);
+}
+
+function getEligibleGuestAccessDays(booking, effectiveCloudDays) {
+  const cloudDays = Number(effectiveCloudDays);
+  const planDays = cloudDays === 7 ? 7 : cloudDays >= 90 ? 15 : 0;
+  const storedDays = Math.max(0, Number(booking.guestAccessDays) || 0);
+
+  // The booking's stored entitlement is authoritative. This allows a future
+  // switch-off for new free bookings without revoking existing entitlements.
+  return planDays > 0 && storedDays > 0
+    ? Math.min(planDays, storedDays)
+    : 0;
 }
 
 function getEffectiveCloudExpiry(booking) {
@@ -466,10 +478,25 @@ router.patch(
         if (ALLOWED_RETENTION_DAYS.has(chosenDays)) {
           booking.cloudRetentionDays = chosenDays;
           booking.cloudServiceEnabled = chosenDays > 0;
-          if (chosenDays === 0 || chosenDays === 7) {
+          if (chosenDays === 0) {
+            // Opting out revokes guest access. Switching between eligible
+            // cloud durations does not automatically revoke an active QR.
             booking.guestAccessApproved = false;
             booking.guestAccessDays = 0;
             booking.guestAccessExpiresAt = null;
+          } else {
+            // Do not grant free guest QR to a booking created while the free
+            // guest feature is disabled. Preserve any existing 7-day grant.
+            booking.guestAccessDays =
+              chosenDays === 7
+                ? Math.min(7, Math.max(0, Number(booking.guestAccessDays) || 0))
+                : 15;
+            if (booking.guestAccessApproved) {
+              booking.guestAccessExpiresAt = getGuestAccessExpiryFromWeddingDate(
+                booking,
+                booking.guestAccessDays,
+              );
+            }
           }
         }
       }
@@ -488,20 +515,24 @@ router.patch(
       if (req.body.approved !== undefined) {
         const approved = Boolean(req.body.approved);
 
-        if (approved && effectiveDays < 90) {
+        const days = approved
+          ? getEligibleGuestAccessDays(booking, effectiveDays)
+          : 0;
+
+        if (approved && days <= 0) {
           return res.status(400).json({
             status: 'fail',
             message:
-              'Guest QR access is only available on 3-month (90d), 6-month (180d), or 12-month (365d) cloud plans.',
+              'Guest QR access is not included in this cloud plan. Choose the free 7-day preview or a paid cloud plan.',
           });
         }
 
-        const days = approved ? 15 : 0;
         let guestExpiry = null;
 
         if (approved) {
           try {
-            guestExpiry = getGuestAccessExpiryFromWeddingDate(booking);
+            // Both free and paid guest windows begin from the wedding date.
+            guestExpiry = getGuestAccessExpiryFromWeddingDate(booking, days);
           } catch (error) {
             return res.status(400).json({
               status: 'fail',
@@ -512,7 +543,7 @@ router.patch(
           if (guestExpiry.getTime() <= Date.now()) {
             return res.status(400).json({
               status: 'fail',
-              message: 'The 15-day guest sharing period has already ended.',
+              message: `The ${days}-day guest sharing period has already ended.`,
             });
           }
 
