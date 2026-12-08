@@ -1369,6 +1369,60 @@
           client.phoneNumber || "No phone recorded",
         ),
       );
+
+      // Show the MongoDB booking _id directly under the customer details.
+      // This is the same ID used as the wedding folder name in R2.
+      const bookingId = String(booking._id || "").trim();
+      if (bookingId) {
+        const bookingIdRow = document.createElement("div");
+        bookingIdRow.style.cssText =
+          "display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:6px;";
+
+        const bookingIdText = makeText(
+          "span",
+          "",
+          `ID: ${bookingId}`,
+        );
+        bookingIdText.style.cssText =
+          "color:#77736d;font-size:10px;font-family:monospace;letter-spacing:0;user-select:text;";
+        bookingIdRow.append(bookingIdText);
+
+        const copyBookingIdButton = document.createElement("button");
+        copyBookingIdButton.type = "button";
+        copyBookingIdButton.textContent = "Copy ID";
+        copyBookingIdButton.setAttribute(
+          "aria-label",
+          `Copy booking ID ${bookingId}`,
+        );
+        copyBookingIdButton.style.cssText =
+          "padding:3px 7px;border:1px solid #ded9cf;border-radius:5px;background:#fff;color:#625c51;font-size:10px;line-height:1.2;cursor:pointer;";
+        copyBookingIdButton.addEventListener("click", async () => {
+          try {
+            if (navigator.clipboard?.writeText) {
+              await navigator.clipboard.writeText(bookingId);
+            } else {
+              const fallback = document.createElement("textarea");
+              fallback.value = bookingId;
+              fallback.style.position = "fixed";
+              fallback.style.opacity = "0";
+              document.body.append(fallback);
+              fallback.select();
+              const copied = document.execCommand("copy");
+              fallback.remove();
+              if (!copied) throw new Error("Copy command was unavailable.");
+            }
+            copyBookingIdButton.textContent = "Copied";
+            window.setTimeout(() => {
+              copyBookingIdButton.textContent = "Copy ID";
+            }, 1400);
+          } catch (error) {
+            copyBookingIdButton.textContent = "Select ID";
+          }
+        });
+        bookingIdRow.append(copyBookingIdButton);
+        clientBlock.append(bookingIdRow);
+      }
+
       addCell(row, clientBlock);
 
       const source = booking.bookingSource || "online";
