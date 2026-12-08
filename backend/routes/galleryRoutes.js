@@ -11,6 +11,7 @@ const {
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const Booking = require('../models/bookingModel');
 const { protect, restrictTo } = require('../controllers/authController');
+const { CLOUD_PLANS } = require('../utils/cloudPlanService');
 
 const router = express.Router();
 
@@ -123,10 +124,19 @@ function getEligibleGuestAccessDays(booking, effectiveCloudDays) {
   const planDays = cloudDays === 7 ? 7 : cloudDays >= 90 ? 15 : 0;
   const storedDays = Math.max(0, Number(booking.guestAccessDays) || 0);
 
-  // The booking's stored entitlement is authoritative. This allows a future
-  // switch-off for new free bookings without revoking existing entitlements.
-  return planDays > 0 && storedDays > 0
-    ? Math.min(planDays, storedDays)
+  // Keep a previously stored entitlement even when the free-plan switch is
+  // later disabled. For older bookings created before guestAccessDays was
+  // populated, fall back to the currently configured plan entitlement.
+  const configuredDays =
+    cloudDays === 7
+      ? Math.max(0, Number(CLOUD_PLANS['7d']?.guestDays) || 0)
+      : cloudDays >= 90
+        ? 15
+        : 0;
+  const entitledDays = storedDays > 0 ? storedDays : configuredDays;
+
+  return planDays > 0 && entitledDays > 0
+    ? Math.min(planDays, entitledDays)
     : 0;
 }
 
